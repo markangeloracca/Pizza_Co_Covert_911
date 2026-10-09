@@ -1,0 +1,63 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+      discovery:
+        locator:
+          enabled: true           # Automatically creates routes based on service names
+          lower-case-service-id: true
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns:
+              - "http://localhost:*"
+              - "http://127.0.0.1:*"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - PATCH
+              - DELETE
+              - OPTIONS
+            allowedHeaders:
+              - "*"
+            exposedHeaders:
+              - Authorization
+              - Idempotency-Key
+            allowCredentials: true
+            maxAge: 3600
+      routes:
+        # Order Service (port 8082)
+        - id: order-service
+          uri: lb://USER-SERVICE   # Looks up "USER-SERVICE" dynamically from Eureka
+          predicates:
+            - Path=/api/v1/order,/api/v1/order/**,/api/v1/orders,/api/v1/orders/**,/api/v1/order-status,/api/v1/menu,/api/v1/menu/**
+
+        # Command Center Service (port 8084)
+        - id: command-center-service
+          uri: ${COMMAND_CENTER_SERVICE_URL:http://localhost:8084}
+          predicates:
+            - Path=/api/v1/dispatch/**
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/ # Points to your running Eureka Server
+    fetch-registry: true        # Required so the Gateway knows about other services
+    register-with-eureka: true  # (Optional) Registers the gateway itself on Eureka
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    gateway:
+      access: unrestricted
+    health:
+      show-details: always

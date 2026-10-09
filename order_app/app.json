@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Pizza Co.",
+    "slug": "order-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.pizzaco.orderapp"
+    },
+    "android": {
+      "package": "com.pizzaco.orderapp"
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-asset"
+    ]
+  }
+}

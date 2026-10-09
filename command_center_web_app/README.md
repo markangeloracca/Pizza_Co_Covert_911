@@ -1,0 +1,42 @@
+# Command Center Web App (`command_center_web_app`)
+
+Web dashboard for operators to view live coverage maps, triage decoded incidents, monitor responder presence, and track active dispatches. Connects to `command_center_service` (`:8084`) and `auth_service` (`:8081`).
+
+## Tech Stack
+
+- **Framework:** React 19 + TypeScript
+- **Build Tool:** Vite 6
+- **Styling:** Tailwind CSS v4
+
+## Getting Started
+
+```bash
+cd command_center_web_app
+cp .env.example .env
+npm install
+npm run dev
+```
+
+The development server starts on `http://localhost:5173`.
+
+## Project Structure
+
+```text
+command_center_web_app/
+├── public/             # Static assets served at root
+├── src/
+│   ├── assets/         # Bundled static assets (icons, map markers)
+│   ├── components/     # Reusable UI components
+│   ├── hooks/          # Custom React hooks
+│   ├── pages/          # Application views / screens
+│   ├── services/       # API & WebSocket clients (command_center_service, auth_service)
+│   ├── types/          # Shared TypeScript definitions
+│   ├── App.tsx         # Root application component
+│   ├── index.css       # Global styles & Tailwind entry
+│   └── main.tsx        # React DOM entry point
+├── .env.example        # Environment variable template
+├── index.html          # HTML template
+├── package.json        # Scripts & dependencies
+├── tsconfig.json       # TypeScript configuration
+└── vite.config.ts      # Vite bundler configuration
+```
