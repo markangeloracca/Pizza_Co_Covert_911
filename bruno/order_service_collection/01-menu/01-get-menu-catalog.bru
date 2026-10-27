@@ -1,0 +1,101 @@
+meta {
+  name: 01 - Get Public Pizza Co. Menu Catalog
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{gatewayUrl}}/api/v1/menu
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+docs {
+  # Get Public Pizza Co. Menu Catalog
+  
+  Routes `GET /api/v1/menu` through `api-gateway` (`:8080`) to `order_service` (`:8082`).
+  Returns plain pizza menu items, sizes, crusts, dips/drinks (`addOns`), and item modifiers. Contains **zero** emergency or covert terminology.
+}
+
+example {
+  name: 200 OK - Full Pizza Co. Menu Catalog
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/menu
+    method: GET
+    mode: none
+    headers: {
+      Accept: application/json
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "pizzas": [
+            {
+              "menuItemId": "CHEESE_CLASSIC",
+              "name": "Cheese Classic",
+              "description": "Traditional mozzarella and aged cheddar on our signature tomato sauce.",
+              "basePrice": 14.99
+            },
+            {
+              "menuItemId": "PEPPERONI_FEAST",
+              "name": "Pepperoni Feast",
+              "description": "Double layer of crispy pepperoni and bubbling mozzarella cheese.",
+              "basePrice": 16.99
+            },
+            {
+              "menuItemId": "SUPREME_SPECIAL",
+              "name": "Supreme Special",
+              "description": "Loaded with pepperoni, Italian sausage, bell peppers, onions, and mushrooms.",
+              "basePrice": 18.99
+            },
+            {
+              "menuItemId": "VEGGIE_DELIGHT",
+              "name": "Veggie Delight",
+              "description": "Fresh roma tomatoes, spinach, black olives, red onions, and feta.",
+              "basePrice": 16.49
+            }
+          ],
+          "sizes": [
+            { "sizeCode": "PERSONAL", "label": "Personal (10\")", "priceModifier": 0.0 },
+            { "sizeCode": "MEDIUM", "label": "Medium (12\")", "priceModifier": 3.0 },
+            { "sizeCode": "LARGE", "label": "Large (14\")", "priceModifier": 5.0 }
+          ],
+          "crusts": [
+            { "crustCode": "THIN", "label": "Crispy Thin Crust", "priceModifier": 0.0 },
+            { "crustCode": "REGULAR", "label": "Original Hand-Tossed Crust", "priceModifier": 0.0 },
+            { "crustCode": "STUFFED", "label": "Garlic Cheese Stuffed Crust", "priceModifier": 2.5 }
+          ],
+          "orderAddOns": [
+            { "code": "DIP_CREAMY_GARLIC", "name": "Creamy Garlic Dip", "category": "DIPS", "price": 1.49 },
+            { "code": "DIP_RANCH", "name": "Ranch Dip", "category": "DIPS", "price": 1.49 },
+            { "code": "BEV_SPRITE_2L", "name": "2L Sprite", "category": "DRINKS", "price": 3.99 },
+            { "code": "BEV_COKE_2L", "name": "2L Coca-Cola", "category": "DRINKS", "price": 3.99 },
+            { "code": "EXTRA_NAPKINS", "name": "Extra Napkins", "category": "EXTRAS", "price": 0.0 }
+          ],
+          "itemAddOns": [
+            { "code": "VEGGIES", "name": "Extra Fresh Veggies", "category": "ITEM_ADDON", "price": 1.99 }
+          ],
+          "itemExtras": [
+            { "code": "KETCHUP", "name": "Side Ketchup Packet", "category": "ITEM_EXTRA", "price": 0.5 }
+          ]
+        }
+      '''
+    }
+  }
+}

@@ -1,0 +1,213 @@
+meta {
+  name: 01 - Place Covert Pizza Order (POST /api/v1/order)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{gatewayUrl}}/api/v1/order
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+  Idempotency-Key: idem-order-001
+  X-User-Id: {{customer1Username}}
+  X-User-Name: Alice Mercer
+  X-User-Email: alice.mercer@example.com
+  X-User-Phone: +14035550101
+  X-User-Address: 101 Maple Ave NW, Calgary, AB
+  X-Alt-Contact-Name: Evelyn Mercer
+  X-Alt-Contact-Phone: +14035550191
+  X-Alt-Contact-Relationship: Sister
+}
+
+body:json {
+  {
+    "orderType": "DELIVERY",
+    "items": [
+      {
+        "menuItemId": "SUPREME_SPECIAL",
+        "quantity": 1,
+        "size": "LARGE",
+        "crust": "STUFFED",
+        "addOns": ["VEGGIES"],
+        "extras": ["KETCHUP"]
+      }
+    ],
+    "addOns": [
+      "DIP_CREAMY_GARLIC",
+      "EXTRA_NAPKINS"
+    ],
+    "deliveryAddress": {
+      "street": "101 Maple Ave NW, Calgary, AB",
+      "unit": "Apt 304",
+      "accessCode": "Buzz 304, back door unlocked",
+      "deliveryInstructions": "Leave at door, please do not knock loudly."
+    },
+    "coordinates": {
+      "latitude": 51.05342,
+      "longitude": -114.08419,
+      "accuracyMeters": 4.5
+    }
+  }
+}
+
+script:post-response {
+  if ((res.status === 200 || res.status === 201) && res.body && res.body.orderId) {
+    bru.setEnvVar("orderId", res.body.orderId);
+  }
+}
+
+docs {
+  # Place Covert Pizza Order (`POST /api/v1/order`)
+  
+  Authenticated with `ROLE_CUSTOMER` (`customer1` / `PizzaCust1!2026`).
+  - Validates the order, persists it, and publishes `ORDER_PLACED` to the `orders.placed` Kafka topic.
+  - Covertly encodes:
+    - `SUPREME_SPECIAL` -> `VIOLENT_ASSAULT`
+    - `LARGE` -> `PRIORITY_1_CRITICAL_IMMEDIATE`
+    - `STUFFED` -> `SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER`
+    - `VEGGIES` -> `INDICATOR_NOT_MOVING`
+    - `KETCHUP` -> `INDICATOR_BLEEDING`
+    - `DIP_CREAMY_GARLIC` -> `SILENT_APPROACH_NO_SIRENS`
+    - `EXTRA_NAPKINS` -> `CHILDREN_PRESENT_IN_RESIDENCE`
+}
+
+example {
+  name: 201 Created - Violent Assault + Silent Approach Covert Order
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/order
+    method: POST
+    mode: json
+    headers: {
+      Content-Type: application/json
+      Authorization: Bearer {{accessToken}}
+      Idempotency-Key: idem-order-001
+      X-User-Id: customer1
+    }
+    body:json: {
+      {
+        "orderType": "DELIVERY",
+        "items": [
+          {
+            "menuItemId": "SUPREME_SPECIAL",
+            "quantity": 1,
+            "size": "LARGE",
+            "crust": "STUFFED",
+            "addOns": ["VEGGIES"],
+            "extras": ["KETCHUP"]
+          }
+        ],
+        "addOns": [
+          "DIP_CREAMY_GARLIC",
+          "EXTRA_NAPKINS"
+        ],
+        "deliveryAddress": {
+          "street": "101 Maple Ave NW, Calgary, AB",
+          "unit": "Apt 304",
+          "accessCode": "Buzz 304, back door unlocked",
+          "deliveryInstructions": "Leave at door, please do not knock loudly."
+        },
+        "coordinates": {
+          "latitude": 51.05342,
+          "longitude": -114.08419,
+          "accuracyMeters": 4.5
+        }
+      }
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 201
+      text: Created
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "orderId": "22222222-2222-2222-2222-222222222222",
+          "status": "ORDER_RECEIVED",
+          "statusMessage": "We've received your order and our kitchen is firing up the oven!",
+          "estimatedDeliveryMinutes": 32,
+          "totalPrice": 29.46,
+          "createdAt": "2026-10-27T01:30:00Z"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: 201 Created - Medical Emergency (Cardiac / Code Blue) Covert Order
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/order
+    method: POST
+    mode: json
+    headers: {
+      Content-Type: application/json
+      Authorization: Bearer {{accessToken}}
+      Idempotency-Key: idem-order-002
+      X-User-Id: customer2
+    }
+    body:json: {
+      {
+        "orderType": "DELIVERY",
+        "items": [
+          {
+            "menuItemId": "CHEESE_CLASSIC",
+            "quantity": 1,
+            "size": "LARGE",
+            "crust": "THIN",
+            "addOns": ["VEGGIES"],
+            "extras": []
+          }
+        ],
+        "addOns": [
+          "DIP_RANCH"
+        ],
+        "deliveryAddress": {
+          "street": "204 Oak St SW, Calgary, AB",
+          "unit": "Main Floor",
+          "accessCode": "Side gate code 1234",
+          "deliveryInstructions": "Front porch light is on."
+        },
+        "coordinates": {
+          "latitude": 51.03812,
+          "longitude": -114.07152,
+          "accuracyMeters": 5.0
+        }
+      }
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 201
+      text: Created
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "orderId": "33333333-3333-3333-3333-333333333333",
+          "status": "ORDER_RECEIVED",
+          "statusMessage": "We've received your order and our kitchen is firing up the oven!",
+          "estimatedDeliveryMinutes": 30,
+          "totalPrice": 23.47,
+          "createdAt": "2026-10-27T01:32:00Z"
+        }
+      '''
+    }
+  }
+}

@@ -1,0 +1,18 @@
+auth {
+  mode: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  # Pizza Co. — `order_incident_adapter_service` Bruno Collection (via `api-gateway` `:8080`)
+  
+  This Bruno collection tests all REST endpoints exposed by **`order_incident_adapter_service` (`:8083`)** routed through **`api-gateway` (`http://localhost:8080`)** and authenticated using **Keycloak (`http://localhost:8081`)** OAuth2/OIDC JWT tokens (`dispatcher1` / `dispatcher2`).
+  
+  ## Quick Start
+  1. Select the **`api-gateway-local`** environment in Bruno.
+  2. Run **`00-auth/01-login-dispatcher1`** to obtain a Bearer token (`ROLE_DISPATCHER`).
+  3. Execute the requests in **`01-adapter/`** to inspect the covert codebook (`pizza_co_menu.md`) and preview decoding `OrderPlacedEvent` payloads into `IncidentDecodedEvent` payloads.
+}

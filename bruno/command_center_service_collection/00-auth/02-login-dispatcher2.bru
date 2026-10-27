@@ -1,0 +1,77 @@
+meta {
+  name: 02 - Login as Dispatcher 2 (dispatcher2 - Marcus Thorne)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token
+  body: formUrlEncoded
+  auth: none
+}
+
+headers {
+  Content-Type: application/x-www-form-urlencoded
+}
+
+body:form-urlencoded {
+  grant_type: password
+  client_id: {{dispatcherClientId}}
+  username: {{dispatcher2Username}}
+  password: {{dispatcher2Password}}
+  scope: openid profile email
+}
+
+script:post-response {
+  if (res.status === 200 && res.body && res.body.access_token) {
+    bru.setEnvVar("accessToken", res.body.access_token);
+  }
+}
+
+docs {
+  # Authenticate Command Center Operator 2 (`dispatcher2`)
+  
+  Obtains a Bearer JWT from Keycloak (`pizza-co` realm, `command-center-web` client) for **`dispatcher2`** (`CmdCenter2!2026`, `ROLE_DISPATCHER`, Console `CONSOLE-BRAVO-02`, Shift `NIGHT_PRIMARY`) and stores `access_token` into `{{accessToken}}`.
+}
+
+example {
+  name: Successful Dispatcher2 Token Response
+  
+  request: {
+    url: {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token
+    method: POST
+    mode: formUrlEncoded
+    headers: {
+      Content-Type: application/x-www-form-urlencoded
+    }
+    body:form-urlencoded: {
+      grant_type: password
+      client_id: command-center-web
+      username: dispatcher2
+      password: CmdCenter2!2026
+      scope: openid profile email
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICJwaXp6YS1jby1rZXkifQ...",
+          "expires_in": 900,
+          "refresh_expires_in": 1800,
+          "token_type": "Bearer",
+          "scope": "openid profile email"
+        }
+      '''
+    }
+  }
+}

@@ -1,0 +1,77 @@
+meta {
+  name: 06 - Cancel Order with Duress PIN 9999 (POST /api/v1/order/{orderId}/cancel)
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{gatewayUrl}}/api/v1/order/{{orderId}}/cancel
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+  X-User-Id: {{customer1Username}}
+  X-User-Name: Alice Mercer
+  X-User-Email: alice.mercer@example.com
+  X-User-Phone: +14035550101
+  X-User-Address: 101 Maple Ave NW, Calgary, AB
+}
+
+body:json {
+  {
+    "cancelCode": "{{duressPin}}",
+    "reason": "Changed my mind"
+  }
+}
+
+docs {
+  # Cancel Order — Coerced Duress PIN (`9999`)
+  
+  When an aggressor forces the victim to cancel the pizza order, the victim enters the universal Duress PIN (`9999`).
+  - **Covert UI Protection:** The HTTP response is **identical** to a normal cancellation (`200 OK`, `"Order Cancelled Successfully"`), protecting the victim if the aggressor is watching the screen.
+  - **Behind the scenes:** Publishes `ORDER_CANCEL_REQUESTED` with `cancelCode: "9999"`, which escalates the incident to `COERCION_DURESS_ESCALATION` and `PRIORITY_1_CRITICAL_IMMEDIATE` with `COERCION_DURESS_ALERT`.
+}
+
+example {
+  name: 200 OK - Covert Duress Cancellation (9999)
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/order/22222222-2222-2222-2222-222222222222/cancel
+    method: POST
+    mode: json
+    headers: {
+      Content-Type: application/json
+      Authorization: Bearer {{accessToken}}
+      X-User-Id: customer1
+    }
+    body:json: {
+      {
+        "cancelCode": "9999",
+        "reason": "Changed my mind"
+      }
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "orderId": "22222222-2222-2222-2222-222222222222",
+          "status": "CANCELLED",
+          "message": "Order Cancelled Successfully",
+          "cancelledAt": "2026-10-27T01:36:00Z"
+        }
+      '''
+    }
+  }
+}

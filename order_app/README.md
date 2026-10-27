@@ -4,8 +4,8 @@ Mobile ordering application built with React Native (Expo) and TypeScript. Conne
 
 ## Tech Stack
 
-- **Framework:** React Native 0.76 + React 18
-- **Platform:** Expo SDK 52
+- **Framework:** React Native 0.88 + React 19
+- **Platform:** Expo SDK 58
 - **Language:** TypeScript
 
 ## Getting Started

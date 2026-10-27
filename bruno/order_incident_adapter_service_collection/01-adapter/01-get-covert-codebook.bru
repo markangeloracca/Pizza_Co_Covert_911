@@ -1,0 +1,82 @@
+meta {
+  name: 01 - Get Active Covert Menu Codebook (GET /api/v1/adapter/codebook)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{gatewayUrl}}/api/v1/adapter/codebook
+  body: none
+  auth: inherit
+}
+
+headers {
+  Accept: application/json
+}
+
+docs {
+  # Get Active Covert Menu Codebook (`GET /api/v1/adapter/codebook`)
+  
+  Routes `GET /api/v1/adapter/codebook` via `api-gateway` (`:8080`) to `order_incident_adapter_service` (`:8083`).
+  Returns the complete pizza, size, crust, add-on, extra, and duress code (`9999`) translation table specified in `pizza_co_menu.md`.
+}
+
+example {
+  name: 200 OK - Covert Menu Codebook Mappings
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/adapter/codebook
+    method: GET
+    mode: none
+    headers: {
+      Accept: application/json
+      Authorization: Bearer {{accessToken}}
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "pizzas": {
+            "CHEESE_CLASSIC": "MEDICAL_EMERGENCY",
+            "PEPPERONI_FEAST": "DOMESTIC_DISTURBANCE",
+            "SUPREME_SPECIAL": "VIOLENT_ASSAULT",
+            "VEGGIE_DELIGHT": "UNLAWFUL_CONFINEMENT_OR_STALKING",
+            "*": "UNCLASSIFIED_SILENT_ALARM"
+          },
+          "sizes": {
+            "PERSONAL": "PRIORITY_3_LOW",
+            "MEDIUM": "PRIORITY_2_URGENT",
+            "LARGE": "PRIORITY_1_CRITICAL_IMMEDIATE",
+            "*": "PRIORITY_1_CRITICAL_IMMEDIATE"
+          },
+          "crusts": {
+            "THIN": "SUSPECT_FLED_SCENE",
+            "REGULAR": "SUSPECT_ON_SCENE_UNARMED",
+            "STUFFED": "SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER",
+            "*": "UNKNOWN"
+          },
+          "addOnsAndExtras": {
+            "DIP_CREAMY_GARLIC": "SILENT_APPROACH_NO_SIRENS",
+            "DIP_RANCH": "PARAMEDIC_CODE_BLUE",
+            "BEV_SPRITE_2L": "STAGE_EMS_NEARBY",
+            "BEV_COKE_2L": "MULTIPLE_VICTIMS",
+            "EXTRA_NAPKINS": "CHILDREN_PRESENT_IN_RESIDENCE",
+            "VEGGIES": "INDICATOR_NOT_MOVING",
+            "KETCHUP": "INDICATOR_BLEEDING"
+          },
+          "duressCode": "9999"
+        }
+      '''
+    }
+  }
+}

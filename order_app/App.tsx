@@ -1,8 +1,10 @@
 import { StatusBar } from 'expo-status-bar';
-import { SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 export default function App() {
   return (
+    <SafeAreaProvider>
     <SafeAreaView style={styles.container}>
       <StatusBar style="dark" />
       <View style={styles.card}>
@@ -13,6 +15,7 @@ export default function App() {
         </Text>
       </View>
     </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 

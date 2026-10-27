@@ -1,0 +1,108 @@
+meta {
+  name: 03 - Manual Assign Responder to Incident (POST /api/v1/dispatch/incidents/{incidentId}/assign)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{gatewayUrl}}/api/v1/dispatch/incidents/{{incidentId}}/assign
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "responderId": "{{responderId}}"
+  }
+}
+
+docs {
+  # Manually Assign Responder to Incident (`POST /api/v1/dispatch/incidents/{incidentId}/assign`)
+  
+  Allows a Command Center operator (`ROLE_DISPATCHER`) to manually assign or override a responder unit (`responder1`–`responder5`) for `{{incidentId}}`.
+  - Reserves the responder (`RESERVED`), sets incident state to `DISPATCHED`, computes Haversine distance (`km`), and publishes `dispatches.assigned` to Kafka.
+}
+
+example {
+  name: 200 OK - Manual Assignment of Responder1 (UNIT-101)
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/dispatch/incidents/77777777-7777-7777-7777-777777777777/assign
+    method: POST
+    mode: json
+    headers: {
+      Content-Type: application/json
+      Authorization: Bearer {{accessToken}}
+    }
+    body:json: {
+      {
+        "responderId": "responder1"
+      }
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "incidentId": "77777777-7777-7777-7777-777777777777",
+          "sourceOrderId": "22222222-2222-2222-2222-222222222222",
+          "victimId": "customer1",
+          "victimName": "Alice Mercer",
+          "victimPhone": "+14035550101",
+          "homeAddress": "101 Maple Ave NW, Calgary, AB",
+          "emergencyContact": {
+            "name": "Evelyn Mercer",
+            "phone": "+14035550191",
+            "relationship": "Sister"
+          },
+          "incidentCategory": "VIOLENT_ASSAULT",
+          "priorityLevel": "PRIORITY_1_CRITICAL_IMMEDIATE",
+          "suspectStatus": "SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER",
+          "tacticalFlags": [
+            "INDICATOR_NOT_MOVING",
+            "INDICATOR_BLEEDING",
+            "SILENT_APPROACH_NO_SIRENS",
+            "CHILDREN_PRESENT_IN_RESIDENCE"
+          ],
+          "unrecognized": [],
+          "coordinates": {
+            "lat": 51.05342,
+            "lng": -114.08419,
+            "accuracyMeters": 4.5,
+            "capturedAt": "2026-10-27T01:30:00Z"
+          },
+          "fullAddress": "101 Maple Ave NW, Calgary, AB, Apt 304 (Buzz 304, back door unlocked)",
+          "covertNotesHistory": [
+            "Leave at door, please do not knock loudly."
+          ],
+          "latestReportStatus": "NEW_REPORT",
+          "state": "DISPATCHED",
+          "needsOperatorReview": false,
+          "assignedResponderId": "responder1",
+          "declinedResponderIds": [],
+          "createdAt": "2026-10-27T01:30:02Z",
+          "updatedAt": "2026-10-27T01:33:00Z",
+          "dispatchedAt": "2026-10-27T01:33:00Z",
+          "acceptedAt": null,
+          "enRouteAt": null,
+          "onSceneAt": null,
+          "resolvedAt": null
+        }
+      '''
+    }
+  }
+}

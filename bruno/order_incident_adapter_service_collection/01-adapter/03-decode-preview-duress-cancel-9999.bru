@@ -1,0 +1,278 @@
+meta {
+  name: 03 - Preview Decoding Duress PIN 9999 vs Safe PIN (POST /api/v1/adapter/decode-preview)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{gatewayUrl}}/api/v1/adapter/decode-preview
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "eventId": "11111111-1111-1111-1111-111111111199",
+    "eventType": "ORDER_CANCEL_REQUESTED",
+    "occurredAt": "2026-10-27T01:36:00Z",
+    "orderId": "22222222-2222-2222-2222-222222222222",
+    "orderType": "DELIVERY",
+    "user": {
+      "userId": "customer1",
+      "name": "Alice Mercer",
+      "email": "alice.mercer@example.com",
+      "phone": "+14035550101",
+      "homeAddress": "101 Maple Ave NW, Calgary, AB",
+      "emergencyContact": {
+        "name": "Evelyn Mercer",
+        "phone": "+14035550191",
+        "relationship": "Sister"
+      }
+    },
+    "location": {
+      "lat": 51.05342,
+      "lng": -114.08419,
+      "accuracyMeters": 4.5,
+      "capturedAt": "2026-10-27T01:36:00Z",
+      "address": "101 Maple Ave NW, Calgary, AB",
+      "unit": "Apt 304",
+      "accessCode": "Buzz 304"
+    },
+    "items": [
+      {
+        "menuItemId": "CHEESE_CLASSIC",
+        "quantity": 1,
+        "size": "PERSONAL",
+        "crust": "THIN",
+        "addOns": [],
+        "extras": []
+      }
+    ],
+    "addOns": [],
+    "notes": null,
+    "cancelCode": "{{duressPin}}"
+  }
+}
+
+docs {
+  # Preview Decoding Coerced Duress Cancellation (`9999`) vs. Safe PIN (`2486`)
+  
+  Demonstrates how `SafePinVerifier` evaluates `ORDER_CANCEL_REQUESTED`:
+  - `cancelCode: "9999"` -> `incidentStatus: "COERCION_DURESS_ESCALATION"` and escalates `priorityLevel` from `PRIORITY_3_LOW` (`PERSONAL`) to `PRIORITY_1_CRITICAL_IMMEDIATE`.
+  - `cancelCode: "2486"` (registered safe PIN for `customer1`) -> `incidentStatus: "CANCELLATION_REQUESTED"`.
+}
+
+example {
+  name: 200 OK - Duress Code 9999 Escalates to PRIORITY_1_CRITICAL_IMMEDIATE
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/adapter/decode-preview
+    method: POST
+    mode: json
+    headers: {
+      Content-Type: application/json
+      Authorization: Bearer {{accessToken}}
+    }
+    body:json: {
+      {
+        "eventId": "11111111-1111-1111-1111-111111111199",
+        "eventType": "ORDER_CANCEL_REQUESTED",
+        "occurredAt": "2026-10-27T01:36:00Z",
+        "orderId": "22222222-2222-2222-2222-222222222222",
+        "orderType": "DELIVERY",
+        "user": {
+          "userId": "customer1",
+          "name": "Alice Mercer",
+          "email": "alice.mercer@example.com",
+          "phone": "+14035550101",
+          "homeAddress": "101 Maple Ave NW, Calgary, AB",
+          "emergencyContact": {
+            "name": "Evelyn Mercer",
+            "phone": "+14035550191",
+            "relationship": "Sister"
+          }
+        },
+        "location": {
+          "lat": 51.05342,
+          "lng": -114.08419,
+          "accuracyMeters": 4.5,
+          "capturedAt": "2026-10-27T01:36:00Z",
+          "address": "101 Maple Ave NW, Calgary, AB",
+          "unit": "Apt 304",
+          "accessCode": "Buzz 304"
+        },
+        "items": [
+          {
+            "menuItemId": "CHEESE_CLASSIC",
+            "quantity": 1,
+            "size": "PERSONAL",
+            "crust": "THIN",
+            "addOns": [],
+            "extras": []
+          }
+        ],
+        "addOns": [],
+        "notes": null,
+        "cancelCode": "9999"
+      }
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "eventId": "88888888-8888-8888-8888-888888888899",
+          "eventType": "INCIDENT_DECODED",
+          "occurredAt": "2026-10-27T01:36:01Z",
+          "incidentId": "77777777-7777-7777-7777-777777777799",
+          "sourceEventId": "11111111-1111-1111-1111-111111111199",
+          "sourceEventType": "ORDER_CANCEL_REQUESTED",
+          "sourceOrderId": "22222222-2222-2222-2222-222222222222",
+          "victimId": "customer1",
+          "victimPhone": "+14035550101",
+          "victimName": "Alice Mercer",
+          "homeAddress": "101 Maple Ave NW, Calgary, AB",
+          "emergencyContact": {
+            "name": "Evelyn Mercer",
+            "phone": "+14035550191",
+            "relationship": "Sister"
+          },
+          "incidentCategory": "MEDICAL_EMERGENCY",
+          "priorityLevel": "PRIORITY_1_CRITICAL_IMMEDIATE",
+          "suspectStatus": "SUSPECT_FLED_SCENE",
+          "tacticalFlags": [],
+          "unrecognized": [],
+          "coordinates": {
+            "lat": 51.05342,
+            "lng": -114.08419,
+            "accuracyMeters": 4.5,
+            "capturedAt": "2026-10-27T01:36:00Z"
+          },
+          "fullAddress": "101 Maple Ave NW, Calgary, AB, Apt 304 (Buzz 304)",
+          "rawCovertNotes": null,
+          "incidentStatus": "COERCION_DURESS_ESCALATION",
+          "decodedAt": "2026-10-27T01:36:01Z"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: 200 OK - Verified Safe PIN 2486 Decodes to CANCELLATION_REQUESTED
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/adapter/decode-preview
+    method: POST
+    mode: json
+    headers: {
+      Content-Type: application/json
+      Authorization: Bearer {{accessToken}}
+    }
+    body:json: {
+      {
+        "eventId": "11111111-1111-1111-1111-111111111198",
+        "eventType": "ORDER_CANCEL_REQUESTED",
+        "occurredAt": "2026-10-27T01:36:00Z",
+        "orderId": "22222222-2222-2222-2222-222222222222",
+        "orderType": "DELIVERY",
+        "user": {
+          "userId": "customer1",
+          "name": "Alice Mercer",
+          "email": "alice.mercer@example.com",
+          "phone": "+14035550101",
+          "homeAddress": "101 Maple Ave NW, Calgary, AB",
+          "emergencyContact": {
+            "name": "Evelyn Mercer",
+            "phone": "+14035550191",
+            "relationship": "Sister"
+          }
+        },
+        "location": {
+          "lat": 51.05342,
+          "lng": -114.08419,
+          "accuracyMeters": 4.5,
+          "capturedAt": "2026-10-27T01:36:00Z",
+          "address": "101 Maple Ave NW, Calgary, AB",
+          "unit": "Apt 304",
+          "accessCode": "Buzz 304"
+        },
+        "items": [
+          {
+            "menuItemId": "CHEESE_CLASSIC",
+            "quantity": 1,
+            "size": "PERSONAL",
+            "crust": "THIN",
+            "addOns": [],
+            "extras": []
+          }
+        ],
+        "addOns": [],
+        "notes": null,
+        "cancelCode": "2486"
+      }
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "eventId": "88888888-8888-8888-8888-888888888898",
+          "eventType": "INCIDENT_DECODED",
+          "occurredAt": "2026-10-27T01:36:01Z",
+          "incidentId": "77777777-7777-7777-7777-777777777798",
+          "sourceEventId": "11111111-1111-1111-1111-111111111198",
+          "sourceEventType": "ORDER_CANCEL_REQUESTED",
+          "sourceOrderId": "22222222-2222-2222-2222-222222222222",
+          "victimId": "customer1",
+          "victimPhone": "+14035550101",
+          "victimName": "Alice Mercer",
+          "homeAddress": "101 Maple Ave NW, Calgary, AB",
+          "emergencyContact": {
+            "name": "Evelyn Mercer",
+            "phone": "+14035550191",
+            "relationship": "Sister"
+          },
+          "incidentCategory": "MEDICAL_EMERGENCY",
+          "priorityLevel": "PRIORITY_3_LOW",
+          "suspectStatus": "SUSPECT_FLED_SCENE",
+          "tacticalFlags": [],
+          "unrecognized": [],
+          "coordinates": {
+            "lat": 51.05342,
+            "lng": -114.08419,
+            "accuracyMeters": 4.5,
+            "capturedAt": "2026-10-27T01:36:00Z"
+          },
+          "fullAddress": "101 Maple Ave NW, Calgary, AB, Apt 304 (Buzz 304)",
+          "rawCovertNotes": null,
+          "incidentStatus": "CANCELLATION_REQUESTED",
+          "decodedAt": "2026-10-27T01:36:01Z"
+        }
+      '''
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "name": "Pizza Co - Order Incident Adapter Service (via API Gateway)",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}

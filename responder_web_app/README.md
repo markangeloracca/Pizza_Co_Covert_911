@@ -7,6 +7,7 @@ Web client for emergency responders to manage duty presence, receive incident di
 - **Framework:** React 19 + TypeScript
 - **Build Tool:** Vite 6
 - **Styling:** Tailwind CSS v4
+- **Real-Time Communication:** Socket.IO (`socket.io-client`)
 
 ## Getting Started
 
@@ -29,7 +30,7 @@ responder_web_app/
 │   ├── components/     # Reusable UI components
 │   ├── hooks/          # Custom React hooks
 │   ├── pages/          # Application views / screens
-│   ├── services/       # API & WebSocket clients (auth_service, order_service)
+│   ├── services/       # REST API & Socket.IO clients (Keycloak IAM, order_service)
 │   ├── types/          # Shared TypeScript definitions
 │   ├── App.tsx         # Root application component
 │   ├── index.css       # Global styles & Tailwind entry

@@ -1,0 +1,202 @@
+# Pizza Co. Platform — Complete Applications, Services & Infrastructure Documentation
+
+## 1. Platform Overview
+
+**Pizza Co.** is an event-driven, covert emergency-reporting and dispatch platform disguised as an ordinary pizza delivery ecosystem.
+- **Customer Edge (`order_app` → `api-gateway` → `order_service`):** A customer in danger places what looks like a standard pizza order. No emergency terminology ever appears in the UI, HTTP payloads, database tables, or device logs.
+- **Anti-Corruption Decoder (`order_incident_adapter_service`):** Consumes raw `orders.placed` events from Apache Kafka, decodes the pizza, size, crust, add-ons, extras, and cancellation/duress PINs per [pizza_co_menu.md](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/pizza_co_menu.md), and publishes structured emergency incidents to `incidents.decoded`.
+- **Triage & Dispatch (`command_center_service` ↔ `command_center_web_app` & `responder_web_app`):** Triages decoded incidents, computes Haversine distance to assign the nearest available responder, streams real-time updates via **Socket.IO**, and synchronizes responder progress (`ACCEPTED`, `EN_ROUTE`, `ON_SCENE`, `RESOLVED`) back to the customer's pizza tracker (`PREPARING_IN_KITCHEN` → `IN_THE_OVEN` → `OUT_FOR_DELIVERY` → `DELIVERED`).
+
+---
+
+## 2. Startup Sequence & Port Mapping Table
+
+All platform components are orchestrated in dependency order by [start-all.sh](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/start-all.sh):
+
+| Order | Component | Directory / Container | Port | URL / Endpoint |
+| :-: | :--- | :--- | :-: | :--- |
+| **1** | **PostgreSQL, Redis, Kafka (KRaft), `kafka-init`, Kafka UI, Keycloak** | [infra/docker-compose.yml](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/infra/docker-compose.yml) | `5432` (or `5433`), `6379`, `9092`, `8090`, `8081` | Kafka UI: `http://localhost:8090`<br>Keycloak: `http://localhost:8081` |
+| **2** | **Keycloak Realm & User Provisioning** | [infra/keycloak/provision-keycloak-users.sh](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/infra/keycloak/provision-keycloak-users.sh) | `8081` | Provisions `pizza-co` realm, clients, roles, and 12 users |
+| **3** | **Eureka Discovery Server** | `eureka-server/` | `8761` | `http://localhost:8761` |
+| **4** | **Order Service (+ Swagger UI)** | `order_service/` | `8082` | `http://localhost:8082/swagger-ui.html` |
+| **4** | **Order-Incident Adapter (+ Swagger UI)** | `order_incident_adapter_service/` | `8083` | `http://localhost:8083/swagger-ui.html` |
+| **4** | **Command Center Service (+ Swagger UI)** | `command_center_service/` | `8084` | `http://localhost:8084/swagger-ui.html`<br>`http://localhost:8084/actuator/health` |
+| **4** | **API Gateway** | `api-gateway/` | `8080` | `http://localhost:8080` |
+| **5** | **Command Center Web App** | `command_center_web_app/` | `5173` | `http://localhost:5173` |
+| **5** | **Responder Web App** | `responder_web_app/` | `5174` | `http://localhost:5174` |
+| **5** | **Order App (Expo Web/Metro)** | `order_app/` | `8085` | `http://localhost:8085` |
+
+---
+
+## 3. End-to-End System Architecture
+
+```
+                  OIDC Token Request / Refresh
+┌────────────────────┐ ─────────────────────────> ┌──────────────────────┐
+│ Client Apps        │ <───────────────────────── │ Keycloak IAM         │
+│ • order_app (:8085)│     RS256 Access JWT       │ Realm: pizza-co      │
+│ • command_center   │                            │ Port: 8081           │
+│   _web_app (:5173) │                            └──────────┬───────────┘
+│ • responder_web    │                                       │ JWKS Public Keys
+│   _app (:5174)     │                                       ▼
+└─────────┬──────────┘                            ┌──────────────────────┐
+          │ REST + Bearer JWT & Socket.IO         │ api-gateway (:8080)  │
+          └─────────────────────────────────────> │ • OAuth2 JWT Auth    │
+                                                  │ • Role RBAC Filter   │
+                                                  │ • Eureka LB Routing  │
+                                                  └───┬──────────────┬───┘
+                                                      │              │
+                        /api/v1/order* & /responders* │              │ /api/v1/dispatch/**
+                                                      ▼              ▼
+┌────────────────────┐  orders.placed   ┌────────────────────────────────┐
+│ order_service      │ ───────────────> │ order_incident_adapter_service │
+│ (Port 8082)        │                  │ (Port 8083)                    │
+│ • Menu & Orders    │                  │ • Covert Menu Decoder          │
+│ • Responder API    │                  │ • Duress Code Verification     │
+└─────────▲──────────┘                  └──────────────┬─────────────────┘
+          │                                            │ incidents.decoded
+          │ dispatches.assigned                        ▼
+          │ (consumes)                  ┌────────────────────────────────┐
+          └──────────────────────────── │ command_center_service         │
+            responders.presence-updated │ (Port 8084)                    │
+            dispatches.status-changed   │ • Triage & Haversine Matching  │
+            (produces) ───────────────> │ • Incident & Responder States  │
+                                        └────────────────────────────────┘
+```
+
+---
+
+## 4. Docker Backing Infrastructure (`infra/docker-compose.yml`)
+
+Defined in [infra/docker-compose.yml](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/infra/docker-compose.yml) under Compose project name `pizza-co`.
+
+### 4.1 Apache Kafka (KRaft Mode) & `kafka-init`
+- **Container:** `pizza-co-kafka` (`apache/kafka:3.8.0`) on host port **`9092`** (`HOST://localhost:9092` for host Spring Boot services; `INTERNAL://kafka:29092` for Docker containers).
+- **Topic Provisioning (`pizza-co-kafka-init`):** Automatically provisions all 7 Kafka topics (3 partitions, replication factor 1) when the broker passes its health check:
+  1. `orders.placed` (key: `userId`) — Raw covert order lifecycle events (`ORDER_PLACED`, `ORDER_MODIFIED`, `ORDER_CANCEL_REQUESTED`).
+  2. `orders.placed.dlq` (key: `userId`) — Dead-letter topic for undecodable/malformed order events.
+  3. `incidents.decoded` (key: `userId` / `victimId`) — Decoded emergency incident events (`INCIDENT_DECODED`).
+  4. `incidents.decoded.dlq` (key: `userId`) — Dead-letter topic for command center processing failures.
+  5. `responders.presence-updated` (key: `responderId`, `cleanup.policy=compact`) — Latest responder duty status (`AVAILABLE`, `OFF_DUTY`) and GPS coordinates.
+  6. `dispatches.assigned` (key: `incidentId`) — Responder dispatch assignments from Command Center to `order_service`.
+  7. `dispatches.status-changed` (key: `incidentId`) — Responder status progression (`ACCEPTED`, `DECLINED`, `EN_ROUTE`, `ON_SCENE`, `RESOLVED`).
+
+### 4.2 Kafka UI
+- **Container:** `pizza-co-kafka-ui` (`provectuslabs/kafka-ui:v0.7.2`)
+- **Port & URL:** **`8090`** (`http://localhost:8090`)
+- **Role:** Web dashboard for inspecting Kafka topics, partition offsets, message keys/payloads, and consumer group lag.
+
+### 4.3 Keycloak Identity & Access Management (IAM)
+- **Container:** `pizza-co-keycloak` (`quay.io/keycloak/keycloak:26.0`)
+- **Port & URL:** **`8081`** (`http://localhost:8081`, Admin Console credentials: `admin` / `admin`)
+- **Provisioning Script:** [infra/keycloak/provision-keycloak-users.sh](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/infra/keycloak/provision-keycloak-users.sh)
+- **Configured Realm (`pizza-co`):**
+  - **OIDC Clients:** `pizza-order-app`, `command-center-web`, `responder-app`
+  - **Realm Roles & Provisioned Users (12 Total):**
+    - `ROLE_CUSTOMER` (5 users: `customer1` .. `customer5` / `PizzaCust1!2026` .. `PizzaCust5!2026`)
+    - `ROLE_DISPATCHER` (2 users: `dispatcher1`, `dispatcher2` / `CmdCenter1!2026`, `CmdCenter2!2026`)
+    - `ROLE_RESPONDER` (5 users: `responder1` .. `responder5` / `Responder1!2026` .. `Responder5!2026`)
+- **Full Reference:** [keycloak_api_gateway_implementation_plan.md](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/keycloak_api_gateway_implementation_plan.md)
+
+### 4.4 PostgreSQL & Redis
+- **PostgreSQL (`pizza-co-postgres`, `postgres:16-alpine`):** Host port **`5432`** (automatically falls back to **`5433`** if host port `5432` is already occupied). Initialized via [infra/postgres/init-db.sql](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/infra/postgres/init-db.sql) with isolated databases `keycloak_db`, `auth_db`, and `order_db`.
+- **Redis (`pizza-co-redis`, `redis:7-alpine`):** Host port **`6379`**. Supports idempotency key caching (`Idempotency-Key`) for order mutations.
+
+---
+
+## 5. Spring Boot Microservices & Spring Cloud Infrastructure
+
+All backend services target **Java 17**, **Spring Boot 3.4.3**, and **Spring Cloud 2024.0.0**.
+
+### 5.1 Eureka Service Discovery (`eureka-server/`)
+- **Port & Dashboard:** **`8761`** (`http://localhost:8761`)
+- **Role:** Netflix Eureka service registry. `api-gateway`, `order_service`, `order_incident_adapter_service`, and `command_center_service` register with Eureka on startup for dynamic service discovery.
+
+### 5.2 API Gateway (`api-gateway/`)
+- **Port & Entry URL:** **`8080`** (`http://localhost:8080`)
+- **Tech Stack:** Spring Cloud Gateway (Reactive WebFlux / Netty), Eureka Discovery Client, OAuth2 Resource Server (Keycloak JWT validation).
+- **Routing & Role-Based Access Control (RBAC):**
+  - `GET /api/v1/menu`, `/api/v1/menu/**` → `order_service` (`:8082`) — Public (`permitAll`)
+  - `/api/v1/order`, `/api/v1/order/**`, `/api/v1/orders`, `/api/v1/order-status` → `order_service` (`:8082`) — Requires `ROLE_CUSTOMER`
+  - `/api/v1/responders/**` → `order_service` (`:8082`) — Requires `ROLE_RESPONDER`
+  - `/api/v1/dispatch/**` → `command_center_service` (`:8084`) — Requires `ROLE_DISPATCHER`
+
+### 5.3 Order Service (`order_service/`)
+- **Port & Swagger UI:** **`8082`** (`http://localhost:8082/swagger-ui.html`, OpenAPI JSON: `http://localhost:8082/v3/api-docs`)
+- **Responsibilities:**
+  1. **Public Pizza Catalog (`GET /api/v1/menu`):** Returns the exact menu item codes (`CHEESE_CLASSIC`, `PEPPERONI_FEAST`, `SUPREME_SPECIAL`, `VEGGIE_DELIGHT`, sizes `PERSONAL`/`MEDIUM`/`LARGE`, crusts `THIN`/`REGULAR`/`STUFFED`, order add-ons `DIP_CREAMY_GARLIC`, `DIP_RANCH`, `BEV_SPRITE_2L`, `BEV_COKE_2L`, `EXTRA_NAPKINS`, item add-on `VEGGIES`, and item extra `KETCHUP`) with ordinary pizza-store descriptions and prices.
+  2. **Covert Order Lifecycle (`POST /api/v1/order`, `GET /api/v1/order-status`, `GET /api/v1/orders`, `POST /api/v1/order/{id}/modify`, `POST /api/v1/order/{id}/cancel`):**
+     - Enforces `Idempotency-Key` SHA-256 request hashing and strict customer ownership (`404` on mismatch).
+     - Publishes `ORDER_PLACED`, `ORDER_MODIFIED`, and `ORDER_CANCEL_REQUESTED` to `orders.placed` (keyed by `userId`).
+     - Always answers `200 "Order Cancelled Successfully"` on cancel requests so an abuser watching the screen cannot tell a safe PIN from the duress code (`9999`).
+  3. **Responder Edge & Covert Status Synchronization (`/api/v1/responders/**`):**
+     - Publishes responder duty status and GPS updates to `responders.presence-updated`.
+     - Consumes `dispatches.assigned` (advancing customer pizza status to `PREPARING_IN_KITCHEN`).
+     - Handles responder dispatch `accept` (`IN_THE_OVEN`), `decline`, and status updates (`EN_ROUTE` / `ON_SCENE` → `OUT_FOR_DELIVERY`; `RESOLVED` → `DELIVERED`), publishing to `dispatches.status-changed`.
+
+### 5.4 Order-Incident Adapter Service (`order_incident_adapter_service/`)
+- **Port & Swagger UI:** **`8083`** (`http://localhost:8083/swagger-ui.html`, OpenAPI JSON: `http://localhost:8083/v3/api-docs`)
+- **Responsibilities:**
+  1. **Single Source of Truth for Covert Decoding (`CovertIncidentDecoderService`):**
+     - Consumes `orders.placed` (group `order-incident-adapter-group`), deduplicates by `eventId`, and translates pizza, size, crust, add-ons, extras, and `cancelCode` into an `IncidentDecodedEvent` (`incidents.decoded`) per [pizza_co_menu.md](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/pizza_co_menu.md).
+     - Escalates duress cancellations (`9999` or unverified PIN) to `COERCION_DURESS_ESCALATION` + `PRIORITY_1_CRITICAL_IMMEDIATE` without ever forwarding `cancelCode` downstream.
+     - Applies fail-safe defaults (`UNCLASSIFIED_SILENT_ALARM` and `PRIORITY_1_CRITICAL_IMMEDIATE`) for unknown item codes and records them in `unrecognized[]`.
+  2. **Dead-Letter Queue Routing:** Retries failed messages 3 times before routing to `orders.placed.dlq`.
+  3. **Diagnostic & Preview API (`/api/v1/adapter/codebook`, `/api/v1/adapter/decode-preview`):** Interactive endpoints available in Swagger UI to inspect active codebook mappings and test-decode sample order events.
+
+### 5.5 Command Center Service (`command_center_service/`)
+- **Port & Swagger UI:** **`8084`** (`http://localhost:8084/swagger-ui.html`, OpenAPI JSON: `http://localhost:8084/v3/api-docs`)
+- **Responsibilities:**
+  1. **Incident Lifecycle & Triage Engine (`CommandCenterService`):**
+     - Consumes `incidents.decoded` (group `command-center-dispatch-group`), manages `IncidentState` (`NEW`, `TRIAGED`, `NEEDS_REVIEW`, `AWAITING_RESPONDER`, `DISPATCHED`, `ACCEPTED`, `EN_ROUTE`, `ON_SCENE`, `RESOLVED`), merges same-victim (`victimId`) situation updates, and escalates `COERCION_DURESS_ESCALATION` reports.
+  2. **Haversine Nearest-Responder Matching:**
+     - Maintains a live registry of responders from `responders.presence-updated` (`OFF_DUTY`, `AVAILABLE`, `RESERVED`, `BUSY`).
+     - Calculates Haversine distance (`haversineDistanceKm`) to reserve the closest `AVAILABLE` responder and publishes `dispatches.assigned`.
+     - Automatically re-matches `AWAITING_RESPONDER` incidents when responders come on duty or resolve an incident, and reassigns to the next nearest responder on `DECLINED`.
+  3. **Dispatcher REST API (`/api/v1/dispatch/**`):**
+     - Serves `/api/v1/dispatch/incidents`, `/api/v1/dispatch/incidents/{id}/assign`, `/api/v1/dispatch/incidents/{id}/triage`, `/api/v1/dispatch/responders`, and `/api/v1/dispatch/assignments` to `command_center_web_app`.
+- **Full Reference:** [command_center_service_implementation_plan.md](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/command_center_service_implementation_plan.md)
+
+---
+
+## 6. Frontend Applications
+
+### 6.1 Pizza Co. Order App (`order_app/`)
+- **Port & URL:** **`8085`** (`http://localhost:8085` via Expo Web / Metro bundler)
+- **Tech Stack:** React Native `0.88`, Expo SDK `58`, React `19`, TypeScript.
+- **Role:** Customer-facing mobile/web ordering client. Displays an authentic pizza menu, cart, checkout flow, promo/loyalty cancellation modal, and live pizza delivery tracker. Authenticates as `ROLE_CUSTOMER` (`customer1` .. `customer5`) via Keycloak and calls `order_service` through `api-gateway` (`:8080`).
+
+### 6.2 Command Center Web App (`command_center_web_app/`)
+- **Port & URL:** **`5173`** (`http://localhost:5173`)
+- **Tech Stack:** React `19`, Vite `6`, Tailwind CSS `v4`, TypeScript, **Socket.IO Client (`socket.io-client`)**.
+- **Role:** Real-time operator dashboard for dispatchers (`ROLE_DISPATCHER`: `dispatcher1`, `dispatcher2`). Displays active incidents pinned on a map, priority triage queues, `NEEDS_REVIEW` alerts, live responder locations/states, and Socket.IO event streams (`incident:created`, `incident:updated`, `responder:presence-updated`, `dispatch:assigned`, `dispatch:status-changed`).
+
+### 6.3 Responder Web App (`responder_web_app/`)
+- **Port & URL:** **`5174`** (`http://localhost:5174`)
+- **Tech Stack:** React `19`, Vite `6`, Tailwind CSS `v4`, TypeScript, **Socket.IO Client (`socket.io-client`)**.
+- **Role:** Field responder application (`ROLE_RESPONDER`: `responder1` .. `responder5`). Allows responders to toggle duty status (`AVAILABLE` / `OFF_DUTY`), broadcast GPS coordinates, receive real-time dispatch requests via Socket.IO (`dispatch:assigned`), accept or decline assignments, and report scene status transitions (`EN_ROUTE`, `ON_SCENE`, `RESOLVED`).
+
+---
+
+## 7. Quick-Start & Lifecycle Commands
+
+```bash
+# Start the entire platform (Docker infra, Keycloak users, Eureka, Spring Boot services, and Frontends)
+./start-all.sh
+
+# View live status and URLs for all 13 components
+./start-all.sh status
+
+# Restart the entire stack
+./start-all.sh restart
+
+# Stop all frontend apps, Spring Boot services, and Docker containers
+./start-all.sh stop
+# (or ./stop-all.sh)
+```
+
+### Related Technical Specifications in This Repository
+- [pizza_co_menu.md](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/pizza_co_menu.md) — Covert Menu Items, Add-Ons/Extras, Codes & Emergency Meanings
+- [kafka_implementation_plan.md](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/kafka_implementation_plan.md) — Kafka KRaft Deployment, Topic Provisioning & Spring Kafka Plan
+- [keycloak_api_gateway_implementation_plan.md](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/keycloak_api_gateway_implementation_plan.md) — Keycloak IAM, 12 Provisioned Users/Passwords & API Gateway RBAC Plan
+- [command_center_service_implementation_plan.md](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/command_center_service_implementation_plan.md) — Command Center Service State Machines, Haversine Matching & API Plan

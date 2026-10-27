@@ -1,0 +1,194 @@
+meta {
+  name: 01 - List Decoded Incidents (GET /api/v1/dispatch/incidents)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{gatewayUrl}}/api/v1/dispatch/incidents
+  body: none
+  auth: inherit
+}
+
+params:query {
+  ~state: DISPATCHED
+  ~priority: PRIORITY_1_CRITICAL_IMMEDIATE
+  ~needsReview: true
+}
+
+headers {
+  Accept: application/json
+}
+
+script:post-response {
+  if (res.status === 200 && Array.isArray(res.body) && res.body.length > 0 && res.body[0].incidentId) {
+    bru.setEnvVar("incidentId", res.body[0].incidentId);
+  }
+}
+
+docs {
+  # List Decoded Incidents (`GET /api/v1/dispatch/incidents`)
+  
+  Routes `GET /api/v1/dispatch/incidents` through `api-gateway` (`:8080`) to `command_center_service` (`:8084`).
+  Returns all decoded covert pizza order incidents sorted by severity (`PRIORITY_1_CRITICAL_IMMEDIATE` first) and creation timestamp.
+  
+  ### Optional Query Parameters
+  - `state`: `TRIAGED`, `NEEDS_REVIEW`, `AWAITING_RESPONDER`, `DISPATCHED`, `ACCEPTED`, `EN_ROUTE`, `ON_SCENE`, `RESOLVED`
+  - `priority`: `PRIORITY_1_CRITICAL_IMMEDIATE`, `PRIORITY_2_URGENT`, `PRIORITY_3_LOW`
+  - `needsReview`: `true` or `false`
+}
+
+example {
+  name: 200 OK - All Active Incidents (Sorted by Priority)
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/dispatch/incidents
+    method: GET
+    mode: none
+    headers: {
+      Accept: application/json
+      Authorization: Bearer {{accessToken}}
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        [
+          {
+            "incidentId": "77777777-7777-7777-7777-777777777777",
+            "sourceOrderId": "22222222-2222-2222-2222-222222222222",
+            "victimId": "customer1",
+            "victimName": "Alice Mercer",
+            "victimPhone": "+14035550101",
+            "homeAddress": "101 Maple Ave NW, Calgary, AB",
+            "emergencyContact": {
+              "name": "Evelyn Mercer",
+              "phone": "+14035550191",
+              "relationship": "Sister"
+            },
+            "incidentCategory": "VIOLENT_ASSAULT",
+            "priorityLevel": "PRIORITY_1_CRITICAL_IMMEDIATE",
+            "suspectStatus": "SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER",
+            "tacticalFlags": [
+              "INDICATOR_NOT_MOVING",
+              "INDICATOR_BLEEDING",
+              "SILENT_APPROACH_NO_SIRENS",
+              "CHILDREN_PRESENT_IN_RESIDENCE"
+            ],
+            "unrecognized": [],
+            "coordinates": {
+              "lat": 51.05342,
+              "lng": -114.08419,
+              "accuracyMeters": 4.5,
+              "capturedAt": "2026-10-27T01:30:00Z"
+            },
+            "fullAddress": "101 Maple Ave NW, Calgary, AB, Apt 304 (Buzz 304, back door unlocked)",
+            "covertNotesHistory": [
+              "Leave at door, please do not knock loudly."
+            ],
+            "latestReportStatus": "NEW_REPORT",
+            "state": "DISPATCHED",
+            "needsOperatorReview": false,
+            "assignedResponderId": "responder1",
+            "declinedResponderIds": [],
+            "createdAt": "2026-10-27T01:30:02Z",
+            "updatedAt": "2026-10-27T01:30:03Z",
+            "dispatchedAt": "2026-10-27T01:30:03Z",
+            "acceptedAt": null,
+            "enRouteAt": null,
+            "onSceneAt": null,
+            "resolvedAt": null
+          }
+        ]
+      '''
+    }
+  }
+}
+
+example {
+  name: 200 OK - Filtered by Priority 1 and Needs Review
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/dispatch/incidents?priority=PRIORITY_1_CRITICAL_IMMEDIATE&needsReview=true
+    method: GET
+    mode: none
+    params:query: {
+      priority: PRIORITY_1_CRITICAL_IMMEDIATE
+      needsReview: true
+    }
+    headers: {
+      Accept: application/json
+      Authorization: Bearer {{accessToken}}
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        [
+          {
+            "incidentId": "77777777-7777-7777-7777-777777777799",
+            "sourceOrderId": "22222222-2222-2222-2222-222222222229",
+            "victimId": "customer3",
+            "victimName": "Clara Sterling",
+            "victimPhone": "+14035550103",
+            "homeAddress": "312 Pine Cres NE, Calgary, AB",
+            "emergencyContact": {
+              "name": "Hannah Sterling",
+              "phone": "+14035550193",
+              "relationship": "Mother"
+            },
+            "incidentCategory": "UNCLASSIFIED_SILENT_ALARM",
+            "priorityLevel": "PRIORITY_1_CRITICAL_IMMEDIATE",
+            "suspectStatus": "UNKNOWN",
+            "tacticalFlags": [
+              "COERCION_DURESS_ALERT"
+            ],
+            "unrecognized": [
+              "HAWAIIAN_LUAU"
+            ],
+            "coordinates": {
+              "lat": 51.0681,
+              "lng": -114.0412,
+              "accuracyMeters": 6.0,
+              "capturedAt": "2026-10-27T01:35:00Z"
+            },
+            "fullAddress": "312 Pine Cres NE, Calgary, AB",
+            "covertNotesHistory": [
+              "Please hurry."
+            ],
+            "latestReportStatus": "COERCION_DURESS_ESCALATION",
+            "state": "NEEDS_REVIEW",
+            "needsOperatorReview": true,
+            "assignedResponderId": null,
+            "declinedResponderIds": [],
+            "createdAt": "2026-10-27T01:35:02Z",
+            "updatedAt": "2026-10-27T01:36:05Z",
+            "dispatchedAt": null,
+            "acceptedAt": null,
+            "enRouteAt": null,
+            "onSceneAt": null,
+            "resolvedAt": null
+          }
+        ]
+      '''
+    }
+  }
+}

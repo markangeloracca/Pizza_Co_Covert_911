@@ -27,3 +27,5 @@ CLAUDE.md
 
 # Mac OS Desktop Services Store
 .DS_Store
+.pids/
+.logs/

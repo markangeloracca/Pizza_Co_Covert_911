@@ -1,0 +1,292 @@
+meta {
+  name: 02 - Preview Decoding Covert OrderPlacedEvent (POST /api/v1/adapter/decode-preview)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{gatewayUrl}}/api/v1/adapter/decode-preview
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "eventId": "11111111-1111-1111-1111-111111111111",
+    "eventType": "ORDER_PLACED",
+    "occurredAt": "2026-10-27T01:30:00Z",
+    "orderId": "22222222-2222-2222-2222-222222222222",
+    "orderType": "DELIVERY",
+    "user": {
+      "userId": "customer1",
+      "name": "Alice Mercer",
+      "email": "alice.mercer@example.com",
+      "phone": "+14035550101",
+      "homeAddress": "101 Maple Ave NW, Calgary, AB",
+      "emergencyContact": {
+        "name": "Evelyn Mercer",
+        "phone": "+14035550191",
+        "relationship": "Sister"
+      }
+    },
+    "location": {
+      "lat": 51.05342,
+      "lng": -114.08419,
+      "accuracyMeters": 4.5,
+      "capturedAt": "2026-10-27T01:30:00Z",
+      "address": "101 Maple Ave NW, Calgary, AB",
+      "unit": "Apt 304",
+      "accessCode": "Buzz 304, back door unlocked"
+    },
+    "items": [
+      {
+        "menuItemId": "SUPREME_SPECIAL",
+        "quantity": 1,
+        "size": "LARGE",
+        "crust": "STUFFED",
+        "addOns": ["VEGGIES"],
+        "extras": ["KETCHUP"]
+      }
+    ],
+    "addOns": [
+      "DIP_CREAMY_GARLIC",
+      "EXTRA_NAPKINS"
+    ],
+    "notes": "Leave at door, please do not knock loudly.",
+    "cancelCode": null
+  }
+}
+
+docs {
+  # Preview Decoding Covert `OrderPlacedEvent` (`POST /api/v1/adapter/decode-preview`)
+  
+  Runs the `IncidentDecoder` (`CovertIncidentDecoderService`) on a sample `OrderPlacedEvent` payload and returns the decoded `IncidentDecodedEvent` without publishing to Kafka.
+}
+
+example {
+  name: 200 OK - Decoded Violent Assault (Priority 1 Critical)
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/adapter/decode-preview
+    method: POST
+    mode: json
+    headers: {
+      Content-Type: application/json
+      Authorization: Bearer {{accessToken}}
+    }
+    body:json: {
+      {
+        "eventId": "11111111-1111-1111-1111-111111111111",
+        "eventType": "ORDER_PLACED",
+        "occurredAt": "2026-10-27T01:30:00Z",
+        "orderId": "22222222-2222-2222-2222-222222222222",
+        "orderType": "DELIVERY",
+        "user": {
+          "userId": "customer1",
+          "name": "Alice Mercer",
+          "email": "alice.mercer@example.com",
+          "phone": "+14035550101",
+          "homeAddress": "101 Maple Ave NW, Calgary, AB",
+          "emergencyContact": {
+            "name": "Evelyn Mercer",
+            "phone": "+14035550191",
+            "relationship": "Sister"
+          }
+        },
+        "location": {
+          "lat": 51.05342,
+          "lng": -114.08419,
+          "accuracyMeters": 4.5,
+          "capturedAt": "2026-10-27T01:30:00Z",
+          "address": "101 Maple Ave NW, Calgary, AB",
+          "unit": "Apt 304",
+          "accessCode": "Buzz 304, back door unlocked"
+        },
+        "items": [
+          {
+            "menuItemId": "SUPREME_SPECIAL",
+            "quantity": 1,
+            "size": "LARGE",
+            "crust": "STUFFED",
+            "addOns": ["VEGGIES"],
+            "extras": ["KETCHUP"]
+          }
+        ],
+        "addOns": [
+          "DIP_CREAMY_GARLIC",
+          "EXTRA_NAPKINS"
+        ],
+        "notes": "Leave at door, please do not knock loudly.",
+        "cancelCode": null
+      }
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "eventId": "88888888-8888-8888-8888-888888888888",
+          "eventType": "INCIDENT_DECODED",
+          "occurredAt": "2026-10-27T01:30:01Z",
+          "incidentId": "77777777-7777-7777-7777-777777777777",
+          "sourceEventId": "11111111-1111-1111-1111-111111111111",
+          "sourceEventType": "ORDER_PLACED",
+          "sourceOrderId": "22222222-2222-2222-2222-222222222222",
+          "victimId": "customer1",
+          "victimPhone": "+14035550101",
+          "victimName": "Alice Mercer",
+          "homeAddress": "101 Maple Ave NW, Calgary, AB",
+          "emergencyContact": {
+            "name": "Evelyn Mercer",
+            "phone": "+14035550191",
+            "relationship": "Sister"
+          },
+          "incidentCategory": "VIOLENT_ASSAULT",
+          "priorityLevel": "PRIORITY_1_CRITICAL_IMMEDIATE",
+          "suspectStatus": "SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER",
+          "tacticalFlags": [
+            "INDICATOR_NOT_MOVING",
+            "INDICATOR_BLEEDING",
+            "SILENT_APPROACH_NO_SIRENS",
+            "CHILDREN_PRESENT_IN_RESIDENCE"
+          ],
+          "unrecognized": [],
+          "coordinates": {
+            "lat": 51.05342,
+            "lng": -114.08419,
+            "accuracyMeters": 4.5,
+            "capturedAt": "2026-10-27T01:30:00Z"
+          },
+          "fullAddress": "101 Maple Ave NW, Calgary, AB, Apt 304 (Buzz 304, back door unlocked)",
+          "rawCovertNotes": "Leave at door, please do not knock loudly.",
+          "incidentStatus": "NEW_REPORT",
+          "decodedAt": "2026-10-27T01:30:01Z"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: 200 OK - Fail-Safe Decoding of Unrecognized Menu Items
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/adapter/decode-preview
+    method: POST
+    mode: json
+    headers: {
+      Content-Type: application/json
+      Authorization: Bearer {{accessToken}}
+    }
+    body:json: {
+      {
+        "eventId": "11111111-1111-1111-1111-111111111112",
+        "eventType": "ORDER_PLACED",
+        "occurredAt": "2026-10-27T01:35:00Z",
+        "orderId": "22222222-2222-2222-2222-222222222229",
+        "orderType": "DELIVERY",
+        "user": {
+          "userId": "customer3",
+          "name": "Clara Sterling",
+          "email": "clara.sterling@example.com",
+          "phone": "+14035550103",
+          "homeAddress": "312 Pine Cres NE, Calgary, AB",
+          "emergencyContact": {
+            "name": "Hannah Sterling",
+            "phone": "+14035550193",
+            "relationship": "Mother"
+          }
+        },
+        "location": {
+          "lat": 51.0681,
+          "lng": -114.0412,
+          "accuracyMeters": 6.0,
+          "capturedAt": "2026-10-27T01:35:00Z",
+          "address": "312 Pine Cres NE, Calgary, AB",
+          "unit": null,
+          "accessCode": null
+        },
+        "items": [
+          {
+            "menuItemId": "HAWAIIAN_LUAU",
+            "quantity": 1,
+            "size": "FAMILY_XL",
+            "crust": "GLUTEN_FREE",
+            "addOns": [],
+            "extras": []
+          }
+        ],
+        "addOns": ["CHILI_FLAKES"],
+        "notes": "Please hurry.",
+        "cancelCode": null
+      }
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "eventId": "88888888-8888-8888-8888-888888888889",
+          "eventType": "INCIDENT_DECODED",
+          "occurredAt": "2026-10-27T01:35:01Z",
+          "incidentId": "77777777-7777-7777-7777-777777777779",
+          "sourceEventId": "11111111-1111-1111-1111-111111111112",
+          "sourceEventType": "ORDER_PLACED",
+          "sourceOrderId": "22222222-2222-2222-2222-222222222229",
+          "victimId": "customer3",
+          "victimPhone": "+14035550103",
+          "victimName": "Clara Sterling",
+          "homeAddress": "312 Pine Cres NE, Calgary, AB",
+          "emergencyContact": {
+            "name": "Hannah Sterling",
+            "phone": "+14035550193",
+            "relationship": "Mother"
+          },
+          "incidentCategory": "UNCLASSIFIED_SILENT_ALARM",
+          "priorityLevel": "PRIORITY_1_CRITICAL_IMMEDIATE",
+          "suspectStatus": "UNKNOWN",
+          "tacticalFlags": [],
+          "unrecognized": [
+            "HAWAIIAN_LUAU",
+            "FAMILY_XL",
+            "GLUTEN_FREE",
+            "CHILI_FLAKES"
+          ],
+          "coordinates": {
+            "lat": 51.0681,
+            "lng": -114.0412,
+            "accuracyMeters": 6.0,
+            "capturedAt": "2026-10-27T01:35:00Z"
+          },
+          "fullAddress": "312 Pine Cres NE, Calgary, AB",
+          "rawCovertNotes": "Please hurry.",
+          "incidentStatus": "NEW_REPORT",
+          "decodedAt": "2026-10-27T01:35:01Z"
+        }
+      '''
+    }
+  }
+}

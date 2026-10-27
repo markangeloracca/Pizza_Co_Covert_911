@@ -1,0 +1,78 @@
+meta {
+  name: 03 - List Customer Order History (GET /api/v1/orders)
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{gatewayUrl}}/api/v1/orders
+  body: none
+  auth: inherit
+}
+
+headers {
+  Accept: application/json
+  X-User-Id: {{customer1Username}}
+}
+
+docs {
+  # List Customer Order History (`GET /api/v1/orders`)
+  
+  Returns all orders belonging to the signed-in customer (`customer1`), sorted newest first.
+}
+
+example {
+  name: 200 OK - Customer1 Order History
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/orders
+    method: GET
+    mode: none
+    headers: {
+      Accept: application/json
+      Authorization: Bearer {{accessToken}}
+      X-User-Id: customer1
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        [
+          {
+            "orderId": "22222222-2222-2222-2222-222222222222",
+            "userId": "customer1",
+            "status": "PREPARING",
+            "statusMessage": "Our chefs are preparing your pizza right now.",
+            "items": [
+              {
+                "menuItemId": "SUPREME_SPECIAL",
+                "quantity": 1,
+                "size": "LARGE",
+                "crust": "STUFFED",
+                "addOns": ["VEGGIES"],
+                "extras": ["KETCHUP"]
+              }
+            ],
+            "addOns": [
+              "DIP_CREAMY_GARLIC",
+              "EXTRA_NAPKINS"
+            ],
+            "deliveryInstructions": "Leave at door, please do not knock loudly.",
+            "totalPrice": 29.46,
+            "createdAt": "2026-10-27T01:30:00Z",
+            "updatedAt": "2026-10-27T01:31:00Z"
+          }
+        ]
+      '''
+    }
+  }
+}

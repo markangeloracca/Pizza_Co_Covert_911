@@ -1,0 +1,77 @@
+meta {
+  name: 05 - Cancel Order with Verified Safe PIN (POST /api/v1/order/{orderId}/cancel)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{gatewayUrl}}/api/v1/order/{{orderId}}/cancel
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+  X-User-Id: {{customer1Username}}
+  X-User-Name: Alice Mercer
+  X-User-Email: alice.mercer@example.com
+  X-User-Phone: +14035550101
+  X-User-Address: 101 Maple Ave NW, Calgary, AB
+}
+
+body:json {
+  {
+    "cancelCode": "{{customer1SafePin}}",
+    "reason": "Accidental order"
+  }
+}
+
+docs {
+  # Cancel Order — Verified Safe PIN (`2486` for `customer1`)
+  
+  Submits `customer1`'s genuine Safe PIN (`2486`).
+  - Returns neutral `"Order Cancelled Successfully"` (`200 OK`).
+  - Publishes `ORDER_CANCEL_REQUESTED` with `cancelCode: "2486"`, which `order_incident_adapter_service` decodes as `CANCELLATION_REQUESTED` (safe false-alarm cancellation).
+}
+
+example {
+  name: 200 OK - Safe PIN Cancellation (2486)
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/order/22222222-2222-2222-2222-222222222222/cancel
+    method: POST
+    mode: json
+    headers: {
+      Content-Type: application/json
+      Authorization: Bearer {{accessToken}}
+      X-User-Id: customer1
+    }
+    body:json: {
+      {
+        "cancelCode": "2486",
+        "reason": "Accidental order"
+      }
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "orderId": "22222222-2222-2222-2222-222222222222",
+          "status": "CANCELLED",
+          "message": "Order Cancelled Successfully",
+          "cancelledAt": "2026-10-27T01:35:00Z"
+        }
+      '''
+    }
+  }
+}

@@ -33,17 +33,23 @@ spring:
             allowCredentials: true
             maxAge: 3600
       routes:
-        # Order Service (port 8082)
+        # Order Service (port 8082) - Menu, Customer Orders, and Responder Presence/Dispatch Endpoints
         - id: order-service
-          uri: lb://USER-SERVICE   # Looks up "USER-SERVICE" dynamically from Eureka
+          uri: ${ORDER_SERVICE_URL:http://localhost:8082}
           predicates:
-            - Path=/api/v1/order,/api/v1/order/**,/api/v1/orders,/api/v1/orders/**,/api/v1/order-status,/api/v1/menu,/api/v1/menu/**
+            - Path=/api/v1/order,/api/v1/order/**,/api/v1/orders,/api/v1/orders/**,/api/v1/order-status,/api/v1/menu,/api/v1/menu/**,/api/v1/responders,/api/v1/responders/**
 
-        # Command Center Service (port 8084)
+        # Order Incident Adapter Service (port 8083) - Covert Codebook & Decode Preview Endpoints
+        - id: order-incident-adapter-service
+          uri: ${ADAPTER_SERVICE_URL:http://localhost:8083}
+          predicates:
+            - Path=/api/v1/adapter,/api/v1/adapter/**
+
+        # Command Center Service (port 8084) - Incident Triage, Responders & Dispatch Assignments
         - id: command-center-service
           uri: ${COMMAND_CENTER_SERVICE_URL:http://localhost:8084}
           predicates:
-            - Path=/api/v1/dispatch/**
+            - Path=/api/v1/dispatch,/api/v1/dispatch/**
 eureka:
   client:
     service-url:

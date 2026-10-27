@@ -1,0 +1,89 @@
+meta {
+  name: 01 - Login as Customer (customer1 - Alice Mercer)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token
+  body: formUrlEncoded
+  auth: none
+}
+
+headers {
+  Content-Type: application/x-www-form-urlencoded
+}
+
+body:form-urlencoded {
+  grant_type: password
+  client_id: {{customerClientId}}
+  username: {{customer1Username}}
+  password: {{customer1Password}}
+  scope: openid profile email
+}
+
+script:post-response {
+  if (res.status === 200 && res.body && res.body.access_token) {
+    bru.setEnvVar("accessToken", res.body.access_token);
+  }
+}
+
+docs {
+  # Authenticate `order_app` Customer (`customer1`)
+  
+  Obtains a Bearer JWT from Keycloak (`pizza-co` realm, `pizza-order-app` public client) for **`customer1`** (`PizzaCust1!2026`, `ROLE_CUSTOMER`) and stores `access_token` into `{{accessToken}}`.
+  
+  ### Available Customer Accounts
+  | Username | Password | Full Name | Safe PIN | Duress PIN |
+  | :--- | :--- | :--- | :---: | :---: |
+  | `customer1` | `PizzaCust1!2026` | Alice Mercer | `2486` | `9999` |
+  | `customer2` | `PizzaCust2!2026` | Brian Vance | `1357` | `9999` |
+  | `customer3` | `PizzaCust3!2026` | Clara Sterling | `7531` | `9999` |
+  | `customer4` | `PizzaCust4!2026` | David Kovic | `8642` | `9999` |
+  | `customer5` | `PizzaCust5!2026` | Elena Rostova | `4321` | `9999` |
+}
+
+example {
+  name: Successful Customer1 Token Response
+  
+  request: {
+    url: {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token
+    method: POST
+    mode: formUrlEncoded
+    headers: {
+      Content-Type: application/x-www-form-urlencoded
+    }
+    body:form-urlencoded: {
+      grant_type: password
+      client_id: pizza-order-app
+      username: customer1
+      password: PizzaCust1!2026
+      scope: openid profile email
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICJwaXp6YS1jby1rZXkifQ...",
+          "expires_in": 900,
+          "refresh_expires_in": 1800,
+          "refresh_token": "eyJhbGciOiJIUzUxMiIsInR5cCIgOiAiSldUIn0...",
+          "token_type": "Bearer",
+          "not-before-policy": 0,
+          "session_state": "f4c1a012-789b-4231-a111-908172635412",
+          "scope": "openid profile email"
+        }
+      '''
+    }
+  }
+}
