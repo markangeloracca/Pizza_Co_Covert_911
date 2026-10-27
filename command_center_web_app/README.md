@@ -7,6 +7,7 @@ Web dashboard for operators to view live coverage maps, triage decoded incidents
 - **Framework:** React 19 + TypeScript
 - **Build Tool:** Vite 6
 - **Styling:** Tailwind CSS v4
+- **Real-Time Communication:** Socket.IO (`socket.io-client`)
 
 ## Getting Started
 
@@ -29,7 +30,7 @@ command_center_web_app/
 │   ├── components/     # Reusable UI components
 │   ├── hooks/          # Custom React hooks
 │   ├── pages/          # Application views / screens
-│   ├── services/       # API & WebSocket clients (command_center_service, auth_service)
+│   ├── services/       # REST API & Socket.IO clients (command_center_service, Keycloak IAM)
 │   ├── types/          # Shared TypeScript definitions
 │   ├── App.tsx         # Root application component
 │   ├── index.css       # Global styles & Tailwind entry

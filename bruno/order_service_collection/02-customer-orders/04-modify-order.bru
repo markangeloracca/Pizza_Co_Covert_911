@@ -1,0 +1,104 @@
+meta {
+  name: 04 - Modify Active Order / Situation Update (POST /api/v1/order/{orderId}/modify)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{gatewayUrl}}/api/v1/order/{{orderId}}/modify
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+  X-User-Id: {{customer1Username}}
+  X-User-Name: Alice Mercer
+  X-User-Email: alice.mercer@example.com
+  X-User-Phone: +14035550101
+  X-User-Address: 101 Maple Ave NW, Calgary, AB
+  X-Alt-Contact-Name: Evelyn Mercer
+  X-Alt-Contact-Phone: +14035550191
+  X-Alt-Contact-Relationship: Sister
+}
+
+body:json {
+  {
+    "addOns": [
+      "BEV_SPRITE_2L",
+      "BEV_COKE_2L"
+    ],
+    "deliveryInstructions": "Moved to upstairs bedroom, door locked."
+  }
+}
+
+docs {
+  # Modify Active Order (`POST /api/v1/order/{orderId}/modify`)
+  
+  Appends additional add-ons (`BEV_SPRITE_2L` -> `STAGE_EMS_NEARBY`, `BEV_COKE_2L` -> `MULTIPLE_VICTIMS`) and updates delivery instructions, publishing `ORDER_MODIFIED` to `orders.placed` so the Command Center merges the situation update into the open incident.
+}
+
+example {
+  name: 200 OK - Order Modified with Additional Covert Add-Ons
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/order/22222222-2222-2222-2222-222222222222/modify
+    method: POST
+    mode: json
+    headers: {
+      Content-Type: application/json
+      Authorization: Bearer {{accessToken}}
+      X-User-Id: customer1
+    }
+    body:json: {
+      {
+        "addOns": [
+          "BEV_SPRITE_2L",
+          "BEV_COKE_2L"
+        ],
+        "deliveryInstructions": "Moved to upstairs bedroom, door locked."
+      }
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "orderId": "22222222-2222-2222-2222-222222222222",
+          "userId": "customer1",
+          "status": "PREPARING",
+          "statusMessage": "Our chefs are preparing your pizza right now.",
+          "items": [
+            {
+              "menuItemId": "SUPREME_SPECIAL",
+              "quantity": 1,
+              "size": "LARGE",
+              "crust": "STUFFED",
+              "addOns": ["VEGGIES"],
+              "extras": ["KETCHUP"]
+            }
+          ],
+          "addOns": [
+            "DIP_CREAMY_GARLIC",
+            "EXTRA_NAPKINS",
+            "BEV_SPRITE_2L",
+            "BEV_COKE_2L"
+          ],
+          "deliveryInstructions": "Moved to upstairs bedroom, door locked.",
+          "totalPrice": 29.46,
+          "createdAt": "2026-10-27T01:30:00Z",
+          "updatedAt": "2026-10-27T01:34:00Z"
+        }
+      '''
+    }
+  }
+}

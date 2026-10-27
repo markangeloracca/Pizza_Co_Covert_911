@@ -1,0 +1,18 @@
+auth {
+  mode: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  # Pizza Co. — `command_center_service` Bruno Collection (via `api-gateway` `:8080`)
+  
+  This Bruno collection tests all REST endpoints exposed by **`command_center_service` (`:8084`)** routed through **`api-gateway` (`http://localhost:8080`)** and authenticated using **Keycloak (`http://localhost:8081`)** OAuth2/OIDC JWT tokens (`ROLE_DISPATCHER`).
+  
+  ## Quick Start
+  1. Select the **`api-gateway-local`** environment in Bruno.
+  2. Run **`00-auth/01-login-dispatcher1`** (`dispatcher1` / `CmdCenter1!2026`) or **`00-auth/02-login-dispatcher2`** (`dispatcher2` / `CmdCenter2!2026`). The post-response script automatically saves the JWT to `{{accessToken}}`.
+  3. Execute any request in **`01-incidents/`** or **`02-responders-and-assignments/`**. Every request includes complete **Examples** in Bruno's Examples tab.
+}

@@ -1,0 +1,100 @@
+package com.pizzaco.commandcenter.model;
+
+import java.time.Instant;
+import java.util.List;
+
+public final class KafkaEvents {
+
+    private KafkaEvents() {}
+
+    public record IncidentDecodedEvent(
+        String eventId,
+        String eventType,
+        Instant occurredAt,
+        String incidentId,
+        String sourceEventId,
+        String sourceEventType,
+        String sourceOrderId,
+        String victimId,
+        String victimPhone,
+        String victimName,
+        String homeAddress,
+        EmergencyContact emergencyContact,
+        String incidentCategory,
+        String priorityLevel,
+        String suspectStatus,
+        List<String> tacticalFlags,
+        List<String> unrecognized,
+        Coordinates coordinates,
+        String fullAddress,
+        String rawCovertNotes,
+        String incidentStatus,
+        Instant decodedAt
+    ) {}
+
+    public record EmergencyContact(
+        String name,
+        String phone,
+        String relationship
+    ) {}
+
+    public record Coordinates(
+        Double lat,
+        Double lng,
+        Double accuracyMeters,
+        Instant capturedAt
+    ) {}
+
+    public record ResponderPresenceEvent(
+        String eventId,
+        String eventType,
+        Instant occurredAt,
+        String responderId,
+        String callsign,
+        String status,
+        Double lat,
+        Double lng
+    ) {}
+
+    public record DispatchStatusChangedEvent(
+        String eventId,
+        String eventType,
+        Instant occurredAt,
+        String incidentId,
+        String orderId,
+        String responderId,
+        String status,
+        String reason,
+        Double lat,
+        Double lng
+    ) {}
+
+    public record DispatchAssignedEvent(
+        String eventId,
+        String eventType,
+        Instant occurredAt,
+        String incidentId,
+        String orderId,
+        String responderId,
+        String priorityLevel,
+        String incidentCategory,
+        String suspectStatus,
+        List<String> tacticalFlags,
+        LocationPoint location,
+        SubjectInfo subject
+    ) {}
+
+    public record LocationPoint(
+        Double lat,
+        Double lng,
+        String fullAddress
+    ) {}
+
+    public record SubjectInfo(
+        String victimId,
+        String name,
+        String phone,
+        String homeAddress,
+        EmergencyContact emergencyContact
+    ) {}
+}

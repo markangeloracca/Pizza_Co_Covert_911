@@ -1,0 +1,737 @@
+package com.pizzaco.commandcenter.service;
+
+import com.pizzaco.commandcenter.messaging.DispatchEventPublisher;
+import com.pizzaco.commandcenter.model.DomainModels.DispatchAssignment;
+import com.pizzaco.commandcenter.model.DomainModels.Incident;
+import com.pizzaco.commandcenter.model.DomainModels.ResponderUnit;
+import com.pizzaco.commandcenter.model.DomainModels.TriageOverrideRequest;
+import com.pizzaco.commandcenter.model.IncidentCategory;
+import com.pizzaco.commandcenter.model.IncidentState;
+import com.pizzaco.commandcenter.model.IncidentStatus;
+import com.pizzaco.commandcenter.model.KafkaEvents.Coordinates;
+import com.pizzaco.commandcenter.model.KafkaEvents.DispatchAssignedEvent;
+import com.pizzaco.commandcenter.model.KafkaEvents.DispatchStatusChangedEvent;
+import com.pizzaco.commandcenter.model.KafkaEvents.IncidentDecodedEvent;
+import com.pizzaco.commandcenter.model.KafkaEvents.LocationPoint;
+import com.pizzaco.commandcenter.model.KafkaEvents.ResponderPresenceEvent;
+import com.pizzaco.commandcenter.model.KafkaEvents.SubjectInfo;
+import com.pizzaco.commandcenter.model.PriorityLevel;
+import com.pizzaco.commandcenter.model.ResponderState;
+import com.pizzaco.commandcenter.model.SuspectStatus;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class CommandCenterService implements
+    IncidentEventProcessor,
+    ResponderPresenceProcessor,
+    DispatchStatusProcessor,
+    DispatchOperations {
+
+    private static final Logger log = LoggerFactory.getLogger(CommandCenterService.class);
+    public static final String FLAG_COERCION_DURESS_ALERT = "COERCION_DURESS_ALERT";
+
+    private final DispatchEventPublisher dispatchEventPublisher;
+    private final ResponderMatchingStrategy responderMatchingStrategy;
+    private final Map<String, Incident> incidentsById = new ConcurrentHashMap<>();
+    private final Map<String, ResponderUnit> respondersById = new ConcurrentHashMap<>();
+    private final List<DispatchAssignment> assignmentHistory = new CopyOnWriteArrayList<>();
+
+    public CommandCenterService(DispatchEventPublisher dispatchEventPublisher) {
+        this(dispatchEventPublisher, new HaversineNearestResponderStrategy());
+    }
+
+    @Autowired
+    public CommandCenterService(
+        DispatchEventPublisher dispatchEventPublisher,
+        ResponderMatchingStrategy responderMatchingStrategy
+    ) {
+        this.dispatchEventPublisher = dispatchEventPublisher;
+        this.responderMatchingStrategy = responderMatchingStrategy;
+    }
+
+    /**
+     * Processes a decoded incident event from incidents.decoded.
+     */
+    @Override
+    public synchronized Incident handleDecodedIncident(IncidentDecodedEvent decoded) {
+        if (decoded == null) {
+            throw new IllegalArgumentException("IncidentDecodedEvent must not be null");
+        }
+
+        IncidentCategory category = IncidentCategory.fromString(decoded.incidentCategory());
+        PriorityLevel priority = PriorityLevel.fromString(decoded.priorityLevel());
+        SuspectStatus suspectStatus = SuspectStatus.fromString(decoded.suspectStatus());
+        IncidentStatus reportStatus = IncidentStatus.fromString(decoded.incidentStatus());
+
+        // Check if victim already has an open incident (per-user situation update / cancel / duress)
+        Optional<Incident> existingOpenOpt = findOpenIncidentForVictim(decoded.victimId());
+
+        if (reportStatus == IncidentStatus.CANCELLATION_REQUESTED && existingOpenOpt.isPresent()) {
+            return handleVerifiedCancellation(existingOpenOpt.get());
+        }
+
+        if (existingOpenOpt.isPresent()) {
+            return mergeSituationUpdate(existingOpenOpt.get(), decoded, category, priority, suspectStatus, reportStatus);
+        }
+
+        // Create a new incident
+        boolean hasUnrecognized = decoded.unrecognized() != null && !decoded.unrecognized().isEmpty();
+        boolean needsReview = (category == IncidentCategory.UNCLASSIFIED_SILENT_ALARM)
+            || hasUnrecognized
+            || (reportStatus == IncidentStatus.COERCION_DURESS_ESCALATION);
+
+        Set<String> flags = new LinkedHashSet<>();
+        if (decoded.tacticalFlags() != null) {
+            flags.addAll(decoded.tacticalFlags());
+        }
+        if (reportStatus == IncidentStatus.COERCION_DURESS_ESCALATION) {
+            priority = PriorityLevel.PRIORITY_1_CRITICAL_IMMEDIATE;
+            flags.add(FLAG_COERCION_DURESS_ALERT);
+        }
+
+        List<String> notesHistory = new ArrayList<>();
+        if (decoded.rawCovertNotes() != null && !decoded.rawCovertNotes().isBlank()) {
+            notesHistory.add(decoded.rawCovertNotes().trim());
+        }
+
+        String incidentId = (decoded.incidentId() != null && !decoded.incidentId().isBlank())
+            ? decoded.incidentId()
+            : UUID.randomUUID().toString();
+        Instant now = Instant.now();
+
+        Incident initialIncident = new Incident(
+            incidentId,
+            decoded.sourceOrderId(),
+            decoded.victimId(),
+            decoded.victimName(),
+            decoded.victimPhone(),
+            decoded.homeAddress(),
+            decoded.emergencyContact(),
+            category,
+            priority,
+            suspectStatus,
+            List.copyOf(flags),
+            decoded.unrecognized() != null ? List.copyOf(decoded.unrecognized()) : List.of(),
+            decoded.coordinates(),
+            decoded.fullAddress(),
+            List.copyOf(notesHistory),
+            reportStatus,
+            needsReview ? IncidentState.NEEDS_REVIEW : IncidentState.TRIAGED,
+            needsReview,
+            null,
+            Set.of(),
+            now,
+            now,
+            null,
+            null,
+            null,
+            null,
+            null
+        );
+
+        incidentsById.put(incidentId, initialIncident);
+        logStructuredAlert(initialIncident);
+
+        // Attempt responder dispatch immediately (even if flagged NEEDS_REVIEW)
+        return matchAndDispatch(initialIncident);
+    }
+
+    /**
+     * Upserts responder duty status and location from responders.presence-updated.
+     */
+    @Override
+    public synchronized ResponderUnit handleResponderPresence(ResponderPresenceEvent event) {
+        if (event == null || event.responderId() == null || event.responderId().isBlank()) {
+            throw new IllegalArgumentException("ResponderPresenceEvent must contain responderId");
+        }
+
+        String responderId = event.responderId().trim();
+        ResponderUnit existing = respondersById.get(responderId);
+        String rawStatus = event.status() != null ? event.status().trim().toUpperCase(Locale.ROOT) : "AVAILABLE";
+        Instant now = Instant.now();
+
+        if ("OFF_DUTY".equals(rawStatus)) {
+            ResponderUnit offDutyUnit = new ResponderUnit(
+                responderId,
+                event.callsign() != null ? event.callsign() : (existing != null ? existing.callsign() : responderId),
+                ResponderState.OFF_DUTY,
+                event.lat() != null ? event.lat() : (existing != null ? existing.lat() : null),
+                event.lng() != null ? event.lng() : (existing != null ? existing.lng() : null),
+                null,
+                now
+            );
+            respondersById.put(responderId, offDutyUnit);
+
+            // If responder held an active incident, flag it for operator review and re-dispatch
+            if (existing != null && existing.assignedIncidentId() != null) {
+                Incident heldIncident = incidentsById.get(existing.assignedIncidentId());
+                if (heldIncident != null && heldIncident.state().isOpen()) {
+                    Set<String> updatedDeclined = new LinkedHashSet<>(heldIncident.declinedResponderIds());
+                    updatedDeclined.add(responderId);
+                    Incident flagged = copyIncidentWithState(
+                        heldIncident,
+                        IncidentState.NEEDS_REVIEW,
+                        true,
+                        null,
+                        Set.copyOf(updatedDeclined)
+                    );
+                    incidentsById.put(flagged.incidentId(), flagged);
+                    matchAndDispatch(flagged);
+                }
+            }
+            return offDutyUnit;
+        }
+
+        // Preserve RESERVED or BUSY if responder is simply updating live GPS coordinates while on a call
+        ResponderState nextState = ResponderState.AVAILABLE;
+        String activeIncidentId = null;
+        if (existing != null && (existing.state() == ResponderState.RESERVED || existing.state() == ResponderState.BUSY)) {
+            nextState = existing.state();
+            activeIncidentId = existing.assignedIncidentId();
+        }
+
+        ResponderUnit updatedUnit = new ResponderUnit(
+            responderId,
+            event.callsign() != null ? event.callsign() : (existing != null ? existing.callsign() : responderId),
+            nextState,
+            event.lat() != null ? event.lat() : (existing != null ? existing.lat() : null),
+            event.lng() != null ? event.lng() : (existing != null ? existing.lng() : null),
+            activeIncidentId,
+            now
+        );
+        respondersById.put(responderId, updatedUnit);
+
+        if (nextState == ResponderState.AVAILABLE) {
+            dispatchWaitingIncidents();
+        }
+        return updatedUnit;
+    }
+
+    /**
+     * Handles responder status changes from dispatches.status-changed
+     * (ACCEPTED, DECLINED, EN_ROUTE, ON_SCENE, RESOLVED).
+     */
+    @Override
+    public synchronized Incident handleDispatchStatusChanged(DispatchStatusChangedEvent event) {
+        if (event == null || event.incidentId() == null) {
+            throw new IllegalArgumentException("DispatchStatusChangedEvent must include incidentId");
+        }
+
+        Incident incident = incidentsById.get(event.incidentId());
+        if (incident == null) {
+            log.warn("Received dispatch status update for unknown incidentId={}", event.incidentId());
+            return null;
+        }
+
+        String status = event.status() != null ? event.status().trim().toUpperCase(Locale.ROOT) : "";
+        String responderId = event.responderId() != null ? event.responderId() : incident.assignedResponderId();
+        Instant now = Instant.now();
+
+        return switch (status) {
+            case "ACCEPTED" -> {
+                if (responderId != null) {
+                    updateResponderState(responderId, ResponderState.BUSY, incident.incidentId(), event.lat(), event.lng());
+                }
+                Incident accepted = new Incident(
+                    incident.incidentId(), incident.sourceOrderId(), incident.victimId(),
+                    incident.victimName(), incident.victimPhone(), incident.homeAddress(),
+                    incident.emergencyContact(), incident.incidentCategory(), incident.priorityLevel(),
+                    incident.suspectStatus(), incident.tacticalFlags(), incident.unrecognized(),
+                    incident.coordinates(), incident.fullAddress(), incident.covertNotesHistory(),
+                    incident.latestReportStatus(), IncidentState.ACCEPTED, incident.needsOperatorReview(),
+                    responderId, incident.declinedResponderIds(), incident.createdAt(), now,
+                    incident.dispatchedAt(), now, incident.enRouteAt(), incident.onSceneAt(), incident.resolvedAt()
+                );
+                incidentsById.put(accepted.incidentId(), accepted);
+                recordAssignmentEvent(accepted, responderId, "ACCEPTED", null, null);
+                yield accepted;
+            }
+            case "DECLINED" -> {
+                if (responderId != null) {
+                    updateResponderState(responderId, ResponderState.AVAILABLE, null, event.lat(), event.lng());
+                }
+                Set<String> updatedDeclined = new LinkedHashSet<>(incident.declinedResponderIds());
+                if (responderId != null) {
+                    updatedDeclined.add(responderId);
+                }
+                Incident released = copyIncidentWithState(
+                    incident,
+                    IncidentState.TRIAGED,
+                    incident.needsOperatorReview(),
+                    null,
+                    Set.copyOf(updatedDeclined)
+                );
+                incidentsById.put(released.incidentId(), released);
+                recordAssignmentEvent(released, responderId, "DECLINED", event.reason(), null);
+                yield matchAndDispatch(released);
+            }
+            case "EN_ROUTE" -> {
+                Incident enRoute = new Incident(
+                    incident.incidentId(), incident.sourceOrderId(), incident.victimId(),
+                    incident.victimName(), incident.victimPhone(), incident.homeAddress(),
+                    incident.emergencyContact(), incident.incidentCategory(), incident.priorityLevel(),
+                    incident.suspectStatus(), incident.tacticalFlags(), incident.unrecognized(),
+                    incident.coordinates(), incident.fullAddress(), incident.covertNotesHistory(),
+                    incident.latestReportStatus(), IncidentState.EN_ROUTE, incident.needsOperatorReview(),
+                    responderId, incident.declinedResponderIds(), incident.createdAt(), now,
+                    incident.dispatchedAt(), incident.acceptedAt(), now, incident.onSceneAt(), incident.resolvedAt()
+                );
+                incidentsById.put(enRoute.incidentId(), enRoute);
+                recordAssignmentEvent(enRoute, responderId, "EN_ROUTE", null, null);
+                yield enRoute;
+            }
+            case "ON_SCENE" -> {
+                Incident onScene = new Incident(
+                    incident.incidentId(), incident.sourceOrderId(), incident.victimId(),
+                    incident.victimName(), incident.victimPhone(), incident.homeAddress(),
+                    incident.emergencyContact(), incident.incidentCategory(), incident.priorityLevel(),
+                    incident.suspectStatus(), incident.tacticalFlags(), incident.unrecognized(),
+                    incident.coordinates(), incident.fullAddress(), incident.covertNotesHistory(),
+                    incident.latestReportStatus(), IncidentState.ON_SCENE, incident.needsOperatorReview(),
+                    responderId, incident.declinedResponderIds(), incident.createdAt(), now,
+                    incident.dispatchedAt(), incident.acceptedAt(), incident.enRouteAt(), now, incident.resolvedAt()
+                );
+                incidentsById.put(onScene.incidentId(), onScene);
+                recordAssignmentEvent(onScene, responderId, "ON_SCENE", null, null);
+                yield onScene;
+            }
+            case "RESOLVED" -> {
+                if (responderId != null) {
+                    updateResponderState(responderId, ResponderState.AVAILABLE, null, event.lat(), event.lng());
+                }
+                Incident resolved = new Incident(
+                    incident.incidentId(), incident.sourceOrderId(), incident.victimId(),
+                    incident.victimName(), incident.victimPhone(), incident.homeAddress(),
+                    incident.emergencyContact(), incident.incidentCategory(), incident.priorityLevel(),
+                    incident.suspectStatus(), incident.tacticalFlags(), incident.unrecognized(),
+                    incident.coordinates(), incident.fullAddress(), incident.covertNotesHistory(),
+                    incident.latestReportStatus(), IncidentState.RESOLVED, false,
+                    responderId, incident.declinedResponderIds(), incident.createdAt(), now,
+                    incident.dispatchedAt(), incident.acceptedAt(), incident.enRouteAt(), incident.onSceneAt(), now
+                );
+                incidentsById.put(resolved.incidentId(), resolved);
+                recordAssignmentEvent(resolved, responderId, "RESOLVED", null, null);
+                dispatchWaitingIncidents();
+                yield resolved;
+            }
+            default -> incident;
+        };
+    }
+
+    @Override
+    public List<Incident> getIncidents(String stateFilter, String priorityFilter, Boolean needsReviewFilter) {
+        return incidentsById.values().stream()
+            .filter(inc -> stateFilter == null || stateFilter.isBlank()
+                || inc.state().name().equalsIgnoreCase(stateFilter.trim()))
+            .filter(inc -> priorityFilter == null || priorityFilter.isBlank()
+                || inc.priorityLevel().name().equalsIgnoreCase(priorityFilter.trim()))
+            .filter(inc -> needsReviewFilter == null || inc.needsOperatorReview() == needsReviewFilter)
+            .sorted(Comparator
+                .comparing((Incident inc) -> inc.priorityLevel().severityRank())
+                .thenComparing(Incident::createdAt, Comparator.reverseOrder()))
+            .toList();
+    }
+
+    @Override
+    public Incident getIncidentById(String incidentId) {
+        Incident incident = incidentsById.get(incidentId);
+        if (incident == null) {
+            throw new NoSuchElementException("Incident not found: " + incidentId);
+        }
+        return incident;
+    }
+
+    @Override
+    public List<ResponderUnit> getResponders() {
+        return respondersById.values().stream()
+            .sorted(Comparator.comparing(ResponderUnit::responderId))
+            .toList();
+    }
+
+    @Override
+    public List<DispatchAssignment> getAssignments() {
+        return List.copyOf(assignmentHistory);
+    }
+
+    @Override
+    public synchronized Incident manualAssignResponder(String incidentId, String responderId) {
+        Incident incident = getIncidentById(incidentId);
+        ResponderUnit responder = respondersById.get(responderId);
+        if (responder == null) {
+            throw new NoSuchElementException("Responder not found: " + responderId);
+        }
+        return assignResponderToIncident(incident, responder);
+    }
+
+    @Override
+    public synchronized Incident triageOverride(String incidentId, TriageOverrideRequest request) {
+        Incident existing = getIncidentById(incidentId);
+        IncidentCategory updatedCategory = (request != null && request.incidentCategory() != null)
+            ? IncidentCategory.fromString(request.incidentCategory())
+            : existing.incidentCategory();
+        PriorityLevel updatedPriority = (request != null && request.priorityLevel() != null)
+            ? PriorityLevel.fromString(request.priorityLevel())
+            : existing.priorityLevel();
+        SuspectStatus updatedSuspect = (request != null && request.suspectStatus() != null)
+            ? SuspectStatus.fromString(request.suspectStatus())
+            : existing.suspectStatus();
+        boolean updatedNeedsReview = (request != null && request.clearOperatorReview() != null)
+            ? !request.clearOperatorReview()
+            : existing.needsOperatorReview();
+
+        List<String> notes = new ArrayList<>(existing.covertNotesHistory());
+        if (request != null && request.operatorNotes() != null && !request.operatorNotes().isBlank()) {
+            notes.add("[OPERATOR] " + request.operatorNotes().trim());
+        }
+
+        IncidentState updatedState = existing.state();
+        if (updatedState == IncidentState.NEEDS_REVIEW && !updatedNeedsReview) {
+            updatedState = IncidentState.TRIAGED;
+        }
+
+        Incident updated = new Incident(
+            existing.incidentId(), existing.sourceOrderId(), existing.victimId(),
+            existing.victimName(), existing.victimPhone(), existing.homeAddress(),
+            existing.emergencyContact(), updatedCategory, updatedPriority, updatedSuspect,
+            existing.tacticalFlags(), existing.unrecognized(), existing.coordinates(),
+            existing.fullAddress(), List.copyOf(notes), existing.latestReportStatus(),
+            updatedState, updatedNeedsReview, existing.assignedResponderId(),
+            existing.declinedResponderIds(), existing.createdAt(), Instant.now(),
+            existing.dispatchedAt(), existing.acceptedAt(), existing.enRouteAt(),
+            existing.onSceneAt(), existing.resolvedAt()
+        );
+        incidentsById.put(updated.incidentId(), updated);
+
+        if (updated.assignedResponderId() == null && updated.state().isOpen()) {
+            return matchAndDispatch(updated);
+        }
+        return updated;
+    }
+
+    private Incident mergeSituationUpdate(
+        Incident existing,
+        IncidentDecodedEvent update,
+        IncidentCategory newCategory,
+        PriorityLevel newPriority,
+        SuspectStatus newSuspectStatus,
+        IncidentStatus reportStatus
+    ) {
+        Set<String> mergedFlags = new LinkedHashSet<>(existing.tacticalFlags());
+        if (update.tacticalFlags() != null) {
+            mergedFlags.addAll(update.tacticalFlags());
+        }
+
+        PriorityLevel effectivePriority = PriorityLevel.highest(existing.priorityLevel(), newPriority);
+        boolean needsReview = existing.needsOperatorReview();
+
+        if (reportStatus == IncidentStatus.COERCION_DURESS_ESCALATION) {
+            effectivePriority = PriorityLevel.PRIORITY_1_CRITICAL_IMMEDIATE;
+            mergedFlags.add(FLAG_COERCION_DURESS_ALERT);
+            needsReview = true;
+        }
+
+        Set<String> mergedUnrecognized = new LinkedHashSet<>(existing.unrecognized());
+        if (update.unrecognized() != null && !update.unrecognized().isEmpty()) {
+            mergedUnrecognized.addAll(update.unrecognized());
+            needsReview = true;
+        }
+
+        List<String> mergedNotes = new ArrayList<>(existing.covertNotesHistory());
+        if (update.rawCovertNotes() != null && !update.rawCovertNotes().isBlank()) {
+            mergedNotes.add(update.rawCovertNotes().trim());
+        }
+
+        IncidentCategory effectiveCategory =
+            (existing.incidentCategory() == IncidentCategory.UNCLASSIFIED_SILENT_ALARM
+                && newCategory != IncidentCategory.UNCLASSIFIED_SILENT_ALARM)
+                ? newCategory
+                : existing.incidentCategory();
+
+        SuspectStatus effectiveSuspect = (newSuspectStatus != SuspectStatus.UNKNOWN)
+            ? newSuspectStatus
+            : existing.suspectStatus();
+
+        Coordinates effectiveCoords = update.coordinates() != null ? update.coordinates() : existing.coordinates();
+        String effectiveAddress = (update.fullAddress() != null && !update.fullAddress().isBlank())
+            ? update.fullAddress()
+            : existing.fullAddress();
+
+        Incident merged = new Incident(
+            existing.incidentId(),
+            update.sourceOrderId() != null ? update.sourceOrderId() : existing.sourceOrderId(),
+            existing.victimId(),
+            existing.victimName(),
+            existing.victimPhone(),
+            existing.homeAddress(),
+            existing.emergencyContact(),
+            effectiveCategory,
+            effectivePriority,
+            effectiveSuspect,
+            List.copyOf(mergedFlags),
+            List.copyOf(mergedUnrecognized),
+            effectiveCoords,
+            effectiveAddress,
+            List.copyOf(mergedNotes),
+            reportStatus,
+            existing.state(),
+            needsReview,
+            existing.assignedResponderId(),
+            existing.declinedResponderIds(),
+            existing.createdAt(),
+            Instant.now(),
+            existing.dispatchedAt(),
+            existing.acceptedAt(),
+            existing.enRouteAt(),
+            existing.onSceneAt(),
+            existing.resolvedAt()
+        );
+        incidentsById.put(merged.incidentId(), merged);
+        logStructuredAlert(merged);
+
+        // If a responder is already assigned, republish dispatches.assigned with the updated flags/priority
+        if (merged.assignedResponderId() != null) {
+            publishDispatchAssignment(merged, merged.assignedResponderId(), null);
+            return merged;
+        }
+        return matchAndDispatch(merged);
+    }
+
+    private Incident handleVerifiedCancellation(Incident existing) {
+        if (existing.assignedResponderId() != null) {
+            updateResponderState(existing.assignedResponderId(), ResponderState.AVAILABLE, null, null, null);
+        }
+        Instant now = Instant.now();
+        Incident cancelled = new Incident(
+            existing.incidentId(), existing.sourceOrderId(), existing.victimId(),
+            existing.victimName(), existing.victimPhone(), existing.homeAddress(),
+            existing.emergencyContact(), existing.incidentCategory(), existing.priorityLevel(),
+            existing.suspectStatus(), existing.tacticalFlags(), existing.unrecognized(),
+            existing.coordinates(), existing.fullAddress(), existing.covertNotesHistory(),
+            IncidentStatus.CANCELLATION_REQUESTED, IncidentState.RESOLVED, false,
+            existing.assignedResponderId(), existing.declinedResponderIds(),
+            existing.createdAt(), now, existing.dispatchedAt(), existing.acceptedAt(),
+            existing.enRouteAt(), existing.onSceneAt(), now
+        );
+        incidentsById.put(cancelled.incidentId(), cancelled);
+        dispatchWaitingIncidents();
+        return cancelled;
+    }
+
+    private Incident matchAndDispatch(Incident incident) {
+        Optional<ResponderUnit> matchedOpt = responderMatchingStrategy.selectResponder(incident, respondersById.values());
+        if (matchedOpt.isEmpty()) {
+            IncidentState waitingState = incident.needsOperatorReview()
+                ? IncidentState.NEEDS_REVIEW
+                : IncidentState.AWAITING_RESPONDER;
+            Incident waiting = copyIncidentWithState(
+                incident,
+                waitingState,
+                incident.needsOperatorReview(),
+                null,
+                incident.declinedResponderIds()
+            );
+            incidentsById.put(waiting.incidentId(), waiting);
+            log.info("No AVAILABLE responder for incidentId={} -> state={}", waiting.incidentId(), waiting.state());
+            return waiting;
+        }
+        return assignResponderToIncident(incident, matchedOpt.get());
+    }
+
+    private Incident assignResponderToIncident(Incident incident, ResponderUnit responder) {
+        Instant now = Instant.now();
+        Double distanceKm = responderMatchingStrategy.computeDistanceKm(incident.coordinates(), responder);
+
+        // Reserve responder
+        updateResponderState(
+            responder.responderId(),
+            ResponderState.RESERVED,
+            incident.incidentId(),
+            responder.lat(),
+            responder.lng()
+        );
+
+        Incident dispatched = new Incident(
+            incident.incidentId(), incident.sourceOrderId(), incident.victimId(),
+            incident.victimName(), incident.victimPhone(), incident.homeAddress(),
+            incident.emergencyContact(), incident.incidentCategory(), incident.priorityLevel(),
+            incident.suspectStatus(), incident.tacticalFlags(), incident.unrecognized(),
+            incident.coordinates(), incident.fullAddress(), incident.covertNotesHistory(),
+            incident.latestReportStatus(), IncidentState.DISPATCHED, incident.needsOperatorReview(),
+            responder.responderId(), incident.declinedResponderIds(),
+            incident.createdAt(), now, now, incident.acceptedAt(),
+            incident.enRouteAt(), incident.onSceneAt(), incident.resolvedAt()
+        );
+        incidentsById.put(dispatched.incidentId(), dispatched);
+
+        publishDispatchAssignment(dispatched, responder.responderId(), distanceKm);
+        return dispatched;
+    }
+
+    private void publishDispatchAssignment(Incident incident, String responderId, Double distanceKm) {
+        LocationPoint locationPoint = incident.coordinates() != null
+            ? new LocationPoint(incident.coordinates().lat(), incident.coordinates().lng(), incident.fullAddress())
+            : new LocationPoint(null, null, incident.fullAddress());
+
+        SubjectInfo subject = new SubjectInfo(
+            incident.victimId(),
+            incident.victimName(),
+            incident.victimPhone(),
+            incident.homeAddress(),
+            incident.emergencyContact()
+        );
+
+        DispatchAssignedEvent assignedEvent = new DispatchAssignedEvent(
+            UUID.randomUUID().toString(),
+            "dispatches.assigned",
+            Instant.now(),
+            incident.incidentId(),
+            incident.sourceOrderId(),
+            responderId,
+            incident.priorityLevel().name(),
+            incident.incidentCategory().name(),
+            incident.suspectStatus().name(),
+            incident.tacticalFlags(),
+            locationPoint,
+            subject
+        );
+
+        recordAssignmentEvent(incident, responderId, "DISPATCHED", null, distanceKm);
+        dispatchEventPublisher.publishDispatchAssigned(assignedEvent);
+    }
+
+    private void recordAssignmentEvent(
+        Incident incident,
+        String responderId,
+        String status,
+        String reason,
+        Double distanceKm
+    ) {
+        Instant now = Instant.now();
+        assignmentHistory.add(new DispatchAssignment(
+            UUID.randomUUID().toString(),
+            incident.incidentId(),
+            incident.sourceOrderId(),
+            responderId,
+            incident.priorityLevel(),
+            incident.incidentCategory(),
+            status,
+            reason,
+            distanceKm,
+            incident.dispatchedAt() != null ? incident.dispatchedAt() : now,
+            now
+        ));
+    }
+
+    private void dispatchWaitingIncidents() {
+        List<Incident> waitingList = incidentsById.values().stream()
+            .filter(inc -> inc.assignedResponderId() == null
+                && (inc.state() == IncidentState.AWAITING_RESPONDER
+                    || inc.state() == IncidentState.TRIAGED
+                    || inc.state() == IncidentState.NEEDS_REVIEW))
+            .sorted(Comparator
+                .comparing((Incident inc) -> inc.priorityLevel().severityRank())
+                .thenComparing(Incident::createdAt))
+            .toList();
+
+        for (Incident waiting : waitingList) {
+            if (responderMatchingStrategy.selectResponder(waiting, respondersById.values()).isPresent()) {
+                matchAndDispatch(waiting);
+            }
+        }
+    }
+
+    private Optional<Incident> findOpenIncidentForVictim(String victimId) {
+        if (victimId == null || victimId.isBlank()) {
+            return Optional.empty();
+        }
+        return incidentsById.values().stream()
+            .filter(inc -> victimId.equals(inc.victimId()) && inc.state().isOpen())
+            .findFirst();
+    }
+
+    private void updateResponderState(
+        String responderId,
+        ResponderState newState,
+        String assignedIncidentId,
+        Double lat,
+        Double lng
+    ) {
+        respondersById.compute(responderId, (id, existing) -> new ResponderUnit(
+            id,
+            existing != null ? existing.callsign() : id,
+            newState,
+            lat != null ? lat : (existing != null ? existing.lat() : null),
+            lng != null ? lng : (existing != null ? existing.lng() : null),
+            assignedIncidentId,
+            Instant.now()
+        ));
+    }
+
+    private Incident copyIncidentWithState(
+        Incident incident,
+        IncidentState newState,
+        boolean needsReview,
+        String assignedResponderId,
+        Set<String> declinedResponderIds
+    ) {
+        return new Incident(
+            incident.incidentId(), incident.sourceOrderId(), incident.victimId(),
+            incident.victimName(), incident.victimPhone(), incident.homeAddress(),
+            incident.emergencyContact(), incident.incidentCategory(), incident.priorityLevel(),
+            incident.suspectStatus(), incident.tacticalFlags(), incident.unrecognized(),
+            incident.coordinates(), incident.fullAddress(), incident.covertNotesHistory(),
+            incident.latestReportStatus(), newState, needsReview, assignedResponderId,
+            declinedResponderIds, incident.createdAt(), Instant.now(),
+            incident.dispatchedAt(), incident.acceptedAt(), incident.enRouteAt(),
+            incident.onSceneAt(), incident.resolvedAt()
+        );
+    }
+
+    private void logStructuredAlert(Incident incident) {
+        if (incident.priorityLevel() == PriorityLevel.PRIORITY_1_CRITICAL_IMMEDIATE) {
+            log.warn(
+                "CRITICAL INCIDENT ALERT incidentId={} orderId={} victimId={} category={} priority={} suspect={} flags={} state={}",
+                incident.incidentId(),
+                incident.sourceOrderId(),
+                incident.victimId(),
+                incident.incidentCategory(),
+                incident.priorityLevel(),
+                incident.suspectStatus(),
+                incident.tacticalFlags(),
+                incident.state()
+            );
+        } else {
+            log.info(
+                "INCIDENT TRIAGED incidentId={} orderId={} victimId={} category={} priority={} suspect={} flags={} state={}",
+                incident.incidentId(),
+                incident.sourceOrderId(),
+                incident.victimId(),
+                incident.incidentCategory(),
+                incident.priorityLevel(),
+                incident.suspectStatus(),
+                incident.tacticalFlags(),
+                incident.state()
+            );
+        }
+    }
+
+    public static double haversineDistanceKm(double lat1, double lng1, double lat2, double lng2) {
+        return HaversineNearestResponderStrategy.haversineDistanceKm(lat1, lng1, lat2, lng2);
+    }
+}

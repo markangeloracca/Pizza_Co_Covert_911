@@ -1,0 +1,97 @@
+meta {
+  name: 01 - List Field Responders & Live GPS Status (GET /api/v1/dispatch/responders)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{gatewayUrl}}/api/v1/dispatch/responders
+  body: none
+  auth: inherit
+}
+
+headers {
+  Accept: application/json
+}
+
+docs {
+  # List Field Responders & Live Status (`GET /api/v1/dispatch/responders`)
+  
+  Returns all registered responder units (`responder1`–`responder5`), their current operational state (`AVAILABLE`, `RESERVED`, `BUSY`, `OFF_DUTY`), callsign (`UNIT-101`–`EMS-205`), live GPS coordinates, and active `assignedIncidentId`.
+}
+
+example {
+  name: 200 OK - Field Responder Fleet Status
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/dispatch/responders
+    method: GET
+    mode: none
+    headers: {
+      Accept: application/json
+      Authorization: Bearer {{accessToken}}
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        [
+          {
+            "responderId": "responder1",
+            "callsign": "UNIT-101",
+            "state": "BUSY",
+            "lat": 51.052,
+            "lng": -114.083,
+            "assignedIncidentId": "77777777-7777-7777-7777-777777777777",
+            "updatedAt": "2026-10-27T01:31:10Z"
+          },
+          {
+            "responderId": "responder2",
+            "callsign": "EMS-202",
+            "state": "AVAILABLE",
+            "lat": 51.06,
+            "lng": -114.09,
+            "assignedIncidentId": null,
+            "updatedAt": "2026-10-27T01:28:00Z"
+          },
+          {
+            "responderId": "responder3",
+            "callsign": "UNIT-103",
+            "state": "AVAILABLE",
+            "lat": 51.045,
+            "lng": -114.072,
+            "assignedIncidentId": null,
+            "updatedAt": "2026-10-27T01:27:30Z"
+          },
+          {
+            "responderId": "responder4",
+            "callsign": "UNIT-104",
+            "state": "OFF_DUTY",
+            "lat": 51.078,
+            "lng": -114.12,
+            "assignedIncidentId": null,
+            "updatedAt": "2026-10-27T01:00:00Z"
+          },
+          {
+            "responderId": "responder5",
+            "callsign": "EMS-205",
+            "state": "AVAILABLE",
+            "lat": 51.031,
+            "lng": -114.065,
+            "assignedIncidentId": null,
+            "updatedAt": "2026-10-27T01:29:15Z"
+          }
+        ]
+      '''
+    }
+  }
+}

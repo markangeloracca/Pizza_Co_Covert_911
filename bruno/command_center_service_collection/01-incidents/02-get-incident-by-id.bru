@@ -1,0 +1,95 @@
+meta {
+  name: 02 - Get Single Incident Details (GET /api/v1/dispatch/incidents/{incidentId})
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{gatewayUrl}}/api/v1/dispatch/incidents/{{incidentId}}
+  body: none
+  auth: inherit
+}
+
+headers {
+  Accept: application/json
+}
+
+docs {
+  # Get Single Incident Details (`GET /api/v1/dispatch/incidents/{incidentId}`)
+  
+  Retrieves the complete state, victim profile, emergency contact, GPS coordinates, tactical flags, unrecognized items, covert delivery notes history, and lifecycle timestamps for `{{incidentId}}`.
+}
+
+example {
+  name: 200 OK - Single Incident Full Details
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/dispatch/incidents/77777777-7777-7777-7777-777777777777
+    method: GET
+    mode: none
+    headers: {
+      Accept: application/json
+      Authorization: Bearer {{accessToken}}
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "incidentId": "77777777-7777-7777-7777-777777777777",
+          "sourceOrderId": "22222222-2222-2222-2222-222222222222",
+          "victimId": "customer1",
+          "victimName": "Alice Mercer",
+          "victimPhone": "+14035550101",
+          "homeAddress": "101 Maple Ave NW, Calgary, AB",
+          "emergencyContact": {
+            "name": "Evelyn Mercer",
+            "phone": "+14035550191",
+            "relationship": "Sister"
+          },
+          "incidentCategory": "VIOLENT_ASSAULT",
+          "priorityLevel": "PRIORITY_1_CRITICAL_IMMEDIATE",
+          "suspectStatus": "SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER",
+          "tacticalFlags": [
+            "INDICATOR_NOT_MOVING",
+            "INDICATOR_BLEEDING",
+            "SILENT_APPROACH_NO_SIRENS",
+            "CHILDREN_PRESENT_IN_RESIDENCE"
+          ],
+          "unrecognized": [],
+          "coordinates": {
+            "lat": 51.05342,
+            "lng": -114.08419,
+            "accuracyMeters": 4.5,
+            "capturedAt": "2026-10-27T01:30:00Z"
+          },
+          "fullAddress": "101 Maple Ave NW, Calgary, AB, Apt 304 (Buzz 304, back door unlocked)",
+          "covertNotesHistory": [
+            "Leave at door, please do not knock loudly."
+          ],
+          "latestReportStatus": "NEW_REPORT",
+          "state": "ACCEPTED",
+          "needsOperatorReview": false,
+          "assignedResponderId": "responder1",
+          "declinedResponderIds": [],
+          "createdAt": "2026-10-27T01:30:02Z",
+          "updatedAt": "2026-10-27T01:31:10Z",
+          "dispatchedAt": "2026-10-27T01:30:03Z",
+          "acceptedAt": "2026-10-27T01:31:10Z",
+          "enRouteAt": null,
+          "onSceneAt": null,
+          "resolvedAt": null
+        }
+      '''
+    }
+  }
+}

@@ -1,0 +1,80 @@
+meta {
+  name: 01 - Update Responder Duty Presence & GPS (POST /api/v1/responders/presence)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{gatewayUrl}}/api/v1/responders/presence
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+  X-User-Id: {{responder1Username}}
+  X-Responder-Callsign: {{responder1Callsign}}
+}
+
+body:json {
+  {
+    "status": "AVAILABLE",
+    "lat": 51.0520,
+    "lng": -114.0830
+  }
+}
+
+docs {
+  # Update Responder Duty Status & GPS (`POST /api/v1/responders/presence`)
+  
+  Authenticated with `ROLE_RESPONDER` (`responder1` / `Responder1!2026`, Callsign `UNIT-101`).
+  Publishes a log-compacted `ResponderPresenceEvent` to `responders.presence-updated` so `command_center_service` can match this responder using Haversine distance.
+}
+
+example {
+  name: 200 OK - Responder1 Goes AVAILABLE in Downtown Calgary
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/responders/presence
+    method: POST
+    mode: json
+    headers: {
+      Content-Type: application/json
+      Authorization: Bearer {{accessToken}}
+      X-User-Id: responder1
+      X-Responder-Callsign: UNIT-101
+    }
+    body:json: {
+      {
+        "status": "AVAILABLE",
+        "lat": 51.0520,
+        "lng": -114.0830
+      }
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "eventId": "99001122-3344-5566-7788-99aabbccddee",
+          "eventType": "RESPONDER_PRESENCE_UPDATED",
+          "occurredAt": "2026-10-27T01:29:00Z",
+          "responderId": "responder1",
+          "callsign": "UNIT-101",
+          "status": "AVAILABLE",
+          "lat": 51.052,
+          "lng": -114.083
+        }
+      '''
+    }
+  }
+}
