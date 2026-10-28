@@ -324,16 +324,15 @@ Centered dialog (`sm:max-w-3xl`) opened when an operator clicks an incident card
 ## 8. API & Real-Time Socket.IO Integration Layer
 
 ### 8.1 REST API Client (`src/services/api.ts`)
-Routes requests through `api-gateway` (`http://localhost:8080/api/v1/dispatch`) or directly to `command_center_service` (`http://localhost:8084/api/v1/dispatch` via Vite proxy / env configuration `VITE_API_BASE_URL`):
+Routes requests through `api-gateway` (`http://localhost:8080/api/v1/dispatch`) or directly to `command_center_service` (`http://localhost:8084/api/v1/dispatch` via Vite proxy / env configuration `VITE_API_BASE_URL`). All static seed fixtures (`CALGARY_SEED_INCIDENTS`, `CALGARY_SEED_RESPONDERS`, `CALGARY_SEED_ASSIGNMENTS`) have been removed so `command_center_web_app` exclusively renders live telemetry from `command_center_service`:
 
 | Function | HTTP Request | Backend Handler |
 | :--- | :--- | :--- |
-| `getIncidents(filters, signal)` | `GET /api/v1/dispatch/incidents?state=&priority=&needsReview=` | [`DispatchController.getIncidents`](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/command_center_service/src/main/java/com/pizzaco/commandcenter/controller/DispatchController.java#L32-L43) |
-| `getIncidentById(incidentId, signal)` | `GET /api/v1/dispatch/incidents/{incidentId}` | [`DispatchController.getIncident`](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/command_center_service/src/main/java/com/pizzaco/commandcenter/controller/DispatchController.java#L45-L52) |
-| `manualAssignResponder(incidentId, responderId)` | `POST /api/v1/dispatch/incidents/{incidentId}/assign` | [`DispatchController.manualAssign`](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/command_center_service/src/main/java/com/pizzaco/commandcenter/controller/DispatchController.java#L54-L64) |
-| `triageOverride(incidentId, payload)` | `PATCH /api/v1/dispatch/incidents/{incidentId}/triage` | [`DispatchController.triageOverride`](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/command_center_service/src/main/java/com/pizzaco/commandcenter/controller/DispatchController.java#L66-L76) |
-| `getResponders(signal)` | `GET /api/v1/dispatch/responders` | [`DispatchController.getResponders`](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/command_center_service/src/main/java/com/pizzaco/commandcenter/controller/DispatchController.java#L78-L85) |
-| `getAssignments(signal)` | `GET /api/v1/dispatch/assignments` | [`DispatchController.getAssignments`](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/command_center_service/src/main/java/com/pizzaco/commandcenter/controller/DispatchController.java#L87-L94) |
+| `getIncidents(signal)` | `GET /api/v1/dispatch/incidents` | [`DispatchController.getIncidents`](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/command_center_service/src/main/java/com/pizzaco/commandcenter/controller/DispatchController.java#L36-L51) |
+| `manualAssignResponder(incidentId, responderId)` | `POST /api/v1/dispatch/incidents/{incidentId}/assign` | [`DispatchController.manualAssign`](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/command_center_service/src/main/java/com/pizzaco/commandcenter/controller/DispatchController.java#L68-L82) |
+| `triageOverride(incidentId, payload)` | `PATCH /api/v1/dispatch/incidents/{incidentId}/triage` | [`DispatchController.triageOverride`](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/command_center_service/src/main/java/com/pizzaco/commandcenter/controller/DispatchController.java#L84-L98) |
+| `getResponders(signal)` | `GET /api/v1/dispatch/responders` | [`DispatchController.getResponders`](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/command_center_service/src/main/java/com/pizzaco/commandcenter/controller/DispatchController.java#L100-L108) |
+| `getAssignments(signal)` | `GET /api/v1/dispatch/assignments` | [`DispatchController.getAssignments`](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/command_center_service/src/main/java/com/pizzaco/commandcenter/controller/DispatchController.java#L110-L118) |
 
 ### 8.2 Keycloak Authentication (`src/services/auth.ts`)
 Integrates with the Keycloak realm `pizza-co-realm` (`http://localhost:8090/realms/pizza-co-realm/protocol/openid-connect/token`) using client `pizza-co-gateway-client`:
@@ -341,13 +340,17 @@ Integrates with the Keycloak realm `pizza-co-realm` (`http://localhost:8090/real
 - Attaches `Authorization: Bearer <access_token>` to all REST requests and Socket.IO handshake `auth` headers.
 - Includes a graceful local development fallback mode when Keycloak is not running so developers can test `command_center_web_app` directly against `command_center_service` (`:8084`).
 
-### 8.3 Real-Time Socket.IO Hook (`src/hooks/useCommandCenterSocket.ts`)
-- Connects via `socket.io-client` (`io(VITE_SOCKET_IO_URL, { auth: { token }, transports: ["websocket", "polling"] })`).
-- Listens for:
-  - `incident:created` / `incident:updated` → Upserts incident in state, triggers `sonner` emergency toast if `PRIORITY_1_CRITICAL_IMMEDIATE` or `COERCION_DURESS_ALERT`.
-  - `responder:updated` → Upserts responder coordinates/state on the MapLibre GeoJSON source in real time.
-  - `dispatch:assigned` / `dispatch:status-changed` → Updates route vectors and incident timeline immediately.
-- Maintains a synchronized background poll (`3000ms` interval) so the dashboard remains 100% live even if the Socket.IO bridge is restarting.
+### 8.3 Real-Time Socket.IO Hook (`src/hooks/useCommandCenterSocket.ts`) & Live State Updates (`CommandCenterDashboard.tsx`)
+- Connects via `socket.io-client` (`io(socketUrl, { path: "/socket.io", transports: ["polling", "websocket"], reconnection: true, reconnectionAttempts: Infinity, auth: { token } })`) using stable callback refs (`useRef`) so state updates never tear down the active socket connection.
+- Automatically triggers `fetchTelemetry()` when `socketConnected` transitions to `true` to synchronize the latest live snapshot of incidents, responders, and assignments from `command_center_service`.
+- Listens for real-time server events from `SocketIoRealtimeBroadcaster`:
+  - `incident:created` / `incident:updated` → Upserts the incident in live state and displays contextual `sonner` toast alerts:
+    - **New decoded incident:** `Incoming <Category>` error toast + highlights the incident on the map and queue.
+    - **Coerced cancellation (`COERCION_DURESS_ESCALATION`):** `DURESS PIN 9999 Escalation` critical toast + highlights the incident.
+    - **Responder status change (`ACCEPTED`, `EN_ROUTE`, `ON_SCENE`, `RESOLVED`, `DISPATCHED`, `AWAITING_RESPONDER`):** `Incident <id> → <state>` info toast + updates incident card, timeline, and map marker in real time.
+    - **Follow-up situation update:** `Situation Update (<id>)` warning toast when new tactical flags or covert notes are merged.
+  - `responder:updated` → Upserts responder duty status (`AVAILABLE`, `RESERVED`, `BUSY`, `OFF_DUTY`), assigned incident, and live GPS coordinates on the MapLibre GeoJSON layer and fleet drawer in real time.
+  - `dispatch:assigned` / `dispatch:status-changed` → Appends/updates `DispatchAssignment` entries in the live assignment log.
 
 ---
 

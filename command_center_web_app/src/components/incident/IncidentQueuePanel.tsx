@@ -104,9 +104,8 @@ export function IncidentQueuePanel(props: IncidentQueuePanelProps) {
     const i = (next + incidents.length) % incidents.length
     setActiveIndex(i)
     onHighlight(incidents[i].incidentId)
-    listRef.current
-      ?.querySelectorAll<HTMLElement>("[data-incident-row]")
-      [i]?.scrollIntoView({ block: "nearest" })
+    const rows = listRef.current?.querySelectorAll<HTMLElement>("[data-incident-row]")
+    rows?.[i]?.scrollIntoView({ block: "nearest" })
   }
 
   function onInputKeyDown(e: KeyboardEvent<HTMLInputElement>) {

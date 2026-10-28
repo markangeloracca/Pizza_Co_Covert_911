@@ -1,11 +1,17 @@
 package com.pizzaco.commandcenter.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.pizzaco.commandcenter.messaging.CommandCenterKafkaProducer;
+import com.pizzaco.commandcenter.messaging.RealtimeEventBroadcaster;
+import com.pizzaco.commandcenter.messaging.SocketIoRealtimeBroadcaster;
+import com.pizzaco.commandcenter.model.DomainModels.DispatchAssignment;
 import com.pizzaco.commandcenter.model.DomainModels.Incident;
 import com.pizzaco.commandcenter.model.DomainModels.ResponderUnit;
 import com.pizzaco.commandcenter.model.IncidentCategory;
@@ -27,12 +33,18 @@ import org.mockito.ArgumentCaptor;
 class CommandCenterServiceTest {
 
     private CommandCenterKafkaProducer kafkaProducer;
+    private RealtimeEventBroadcaster realtimeBroadcaster;
     private CommandCenterService commandCenterService;
 
     @BeforeEach
     void setUp() {
         kafkaProducer = mock(CommandCenterKafkaProducer.class);
-        commandCenterService = new CommandCenterService(kafkaProducer);
+        realtimeBroadcaster = mock(RealtimeEventBroadcaster.class);
+        commandCenterService = new CommandCenterService(
+            kafkaProducer,
+            new HaversineNearestResponderStrategy(),
+            realtimeBroadcaster
+        );
     }
 
     @Test
@@ -66,6 +78,10 @@ class CommandCenterServiceTest {
         ArgumentCaptor<DispatchAssignedEvent> captor = ArgumentCaptor.forClass(DispatchAssignedEvent.class);
         verify(kafkaProducer, times(1)).publishDispatchAssigned(captor.capture());
         assertThat(captor.getValue().responderId()).isEqualTo("responder-near");
+
+        verify(realtimeBroadcaster, times(1)).broadcastIncidentCreated(incident);
+        verify(realtimeBroadcaster, times(1)).broadcastDispatchAssigned(org.mockito.ArgumentMatchers.any(DispatchAssignment.class));
+        verify(realtimeBroadcaster, atLeastOnce()).broadcastResponderUpdated(org.mockito.ArgumentMatchers.any(ResponderUnit.class));
     }
 
     @Test
@@ -181,6 +197,57 @@ class CommandCenterServiceTest {
             .filter(r -> r.responderId().equals("responder2"))
             .findFirst().orElseThrow();
         assertThat(responder2.state()).isEqualTo(ResponderState.AVAILABLE);
+
+        // Verify Socket.IO real-time updates were emitted for each responder status transition
+        verify(realtimeBroadcaster, times(1)).broadcastIncidentCreated(dispatched);
+        verify(realtimeBroadcaster, times(1)).broadcastIncidentUpdated(reassigned);
+        verify(realtimeBroadcaster, times(1)).broadcastIncidentUpdated(accepted);
+        verify(realtimeBroadcaster, times(1)).broadcastIncidentUpdated(enRoute);
+        verify(realtimeBroadcaster, times(1)).broadcastIncidentUpdated(onScene);
+        verify(realtimeBroadcaster, times(1)).broadcastIncidentUpdated(resolved);
+    }
+
+    @Test
+    void socketIoBroadcasterHandshakeAndRealtimeEventDeliveryWorksEndToEnd() {
+        ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        SocketIoRealtimeBroadcaster broadcaster = new SocketIoRealtimeBroadcaster(mapper);
+
+        // 1. Engine.IO Open Handshake (GET /socket.io/?EIO=4&transport=polling)
+        var openResult = broadcaster.handlePollingGet(null);
+        @SuppressWarnings("unchecked")
+        var openResponse = (org.springframework.http.ResponseEntity<String>) openResult.getResult();
+        assertThat(openResponse).isNotNull();
+        assertThat(openResponse.getBody()).startsWith("0{\"sid\":\"");
+
+        String body = openResponse.getBody();
+        String sid = body.substring(body.indexOf("\"sid\":\"") + 7, body.indexOf("\",\"upgrades\""));
+
+        // 2. Socket.IO Namespace Connect (POST /socket.io/?EIO=4&transport=polling&sid=...)
+        var postResp = broadcaster.handlePollingPost(sid, "40{\"token\":\"demo\"}");
+        assertThat(postResp.getBody()).isEqualTo("ok");
+
+        // 3. Poll receives 40{"sid":"..."} connect acknowledgment
+        var connectAckResult = broadcaster.handlePollingGet(sid);
+        @SuppressWarnings("unchecked")
+        var connectAckResp = (org.springframework.http.ResponseEntity<String>) connectAckResult.getResult();
+        assertThat(connectAckResp.getBody()).startsWith("40{\"sid\":\"" + sid + "\"}");
+
+        // 4. Open a waiting long-poll and broadcast a decoded incident in real time
+        var waitingPoll = broadcaster.handlePollingGet(sid);
+        assertThat(waitingPoll.hasResult()).isFalse();
+
+        Incident sampleIncident = commandCenterService.handleDecodedIncident(sampleDecodedEvent(
+            "inc-500", "ord-500", "customer5",
+            "MEDICAL_EMERGENCY", "PRIORITY_1_CRITICAL_IMMEDIATE", "SUSPECT_FLED_SCENE",
+            List.of("PARAMEDIC_CODE_BLUE"), List.of(), "NEW_REPORT"
+        ));
+        broadcaster.broadcastIncidentCreated(sampleIncident);
+
+        assertThat(waitingPoll.hasResult()).isTrue();
+        @SuppressWarnings("unchecked")
+        var eventResp = (org.springframework.http.ResponseEntity<String>) waitingPoll.getResult();
+        assertThat(eventResp.getBody()).startsWith("42[\"incident:created\",");
+        assertThat(eventResp.getBody()).contains("\"incidentId\":\"inc-500\"");
     }
 
     private IncidentDecodedEvent sampleDecodedEvent(

@@ -125,9 +125,13 @@ command_center_service/src/main/java/com/pizzaco/commandcenter/
 │   ├── KafkaConfig.java                  # DLQ recoverer (-> incidents.decoded.dlq) & multi-topic listener factories
 │   └── OpenApiConfig.java                # Swagger UI / OpenAPI 3 configuration (port 8084)
 ├── controller/
-│   └── DispatchController.java           # REST endpoints (/api/v1/dispatch/**) for command_center_web_app
+│   ├── DispatchController.java           # REST endpoints (/api/v1/dispatch/**) for command_center_web_app
+│   └── SocketIoController.java           # Engine.IO v4 / Socket.IO v4 endpoint (/socket.io) for real-time push
 ├── messaging/
+│   ├── DispatchEventPublisher.java       # Outbound Kafka publisher abstraction
 │   ├── CommandCenterKafkaProducer.java   # Publishes dispatches.assigned (keyed by incidentId)
+│   ├── RealtimeEventBroadcaster.java     # Outbound Socket.IO real-time broadcaster abstraction
+│   ├── SocketIoRealtimeBroadcaster.java  # Engine.IO v4 / Socket.IO v4 session & live event broadcaster
 │   ├── IncidentDecodedConsumer.java      # Consumes incidents.decoded (with eventId deduplication)
 │   ├── ResponderPresenceConsumer.java    # Consumes responders.presence-updated
 │   └── DispatchStatusConsumer.java       # Consumes dispatches.status-changed
@@ -337,18 +341,29 @@ public static double haversineDistanceKm(double lat1, double lng1, double lat2, 
 
 ---
 
-### 5.3 REST API Contract for `command_center_web_app` (`DispatchController.java`)
+### 5.3 REST API & Real-Time Socket.IO Contract for `command_center_web_app`
 
+#### REST Endpoints (`DispatchController.java`)
 All endpoints sit under `/api/v1/dispatch` so `api-gateway` routes them automatically under `ROLE_DISPATCHER`:
 
 | HTTP Method & Endpoint | Purpose |
 | :--- | :--- |
 | `GET /api/v1/dispatch/incidents` | Returns all incidents (supports optional query filters `?state=`, `?priority=`, `?needsReview=true`), sorted by priority (`PRIORITY_1_CRITICAL_IMMEDIATE` first) and `createdAt` descending. |
 | `GET /api/v1/dispatch/incidents/{incidentId}` | Returns full details of a single incident, including victim info, coordinates, tactical flags, unrecognized items, and dispatch timeline. |
-| `POST /api/v1/dispatch/incidents/{incidentId}/assign` | Manual operator override: assigns a specific `responderId` to an incident and publishes `dispatches.assigned`. |
-| `PATCH /api/v1/dispatch/incidents/{incidentId}/triage` | Operator review action for `NEEDS_REVIEW` incidents: updates `incidentCategory`, `priorityLevel`, or clears `needsOperatorReview`, and triggers dispatch matching. |
+| `POST /api/v1/dispatch/incidents/{incidentId}/assign` | Manual operator override: assigns a specific `responderId` to an incident, publishes `dispatches.assigned`, and broadcasts real-time updates over Socket.IO. |
+| `PATCH /api/v1/dispatch/incidents/{incidentId}/triage` | Operator review action for `NEEDS_REVIEW` incidents: updates `incidentCategory`, `priorityLevel`, or clears `needsOperatorReview`, triggers dispatch matching, and broadcasts `incident:updated`. |
 | `GET /api/v1/dispatch/responders` | Returns all registered responders, their current `ResponderState` (`AVAILABLE`, `RESERVED`, `BUSY`, `OFF_DUTY`), callsign, live `(lat, lng)`, and active `assignedIncidentId`. |
 | `GET /api/v1/dispatch/assignments` | Returns the audit log of all dispatch assignments and responder status transitions. |
+
+#### Socket.IO Real-Time Event Streaming (`SocketIoController.java` & `SocketIoRealtimeBroadcaster.java`)
+`command_center_service` exposes an Engine.IO v4 / Socket.IO v4 server endpoint at `/socket.io` on port `8084` using non-blocking Spring MVC `DeferredResult` long-polling (`0{...}` open handshake, `40{...}` namespace connect acknowledgment, `2`/`3` ping-pong heartbeats, and `42["<event>", <payload>]` event frames). `CommandCenterService` injects `RealtimeEventBroadcaster` to push live updates to `command_center_web_app`:
+
+| Socket.IO Event | Payload Type | Emitted When |
+| :--- | :--- | :--- |
+| `incident:created` | `Incident` | A new decoded emergency incident is created from `incidents.decoded` (after initial triage and Haversine responder matching). |
+| `incident:updated` | `Incident` | An existing incident is updated by a follow-up decoded order / duress `9999` escalation / verified cancellation (`incidents.decoded`), a responder status transition (`ACCEPTED`, `DECLINED`, `EN_ROUTE`, `ON_SCENE`, `RESOLVED` on `dispatches.status-changed`), waiting-queue auto-dispatch, manual responder assignment, or operator triage override. |
+| `responder:updated` | `ResponderUnit` | A responder's duty state (`AVAILABLE`, `RESERVED`, `BUSY`, `OFF_DUTY`), assigned incident, or live GPS `(lat, lng)` is updated via `responders.presence-updated`, `dispatches.status-changed`, or dispatch assignment. |
+| `dispatch:assigned` / `dispatch:status-changed` | `DispatchAssignment` | A responder assignment or status transition (`DISPATCHED`, `ACCEPTED`, `DECLINED`, `EN_ROUTE`, `ON_SCENE`, `RESOLVED`) is recorded. |
 
 ---
 
@@ -371,7 +386,8 @@ Because `command_center_service` consumes three topics with three distinct paylo
    - **Coerced Cancellation (`COERCION_DURESS_ESCALATION`):** Verifies that a coerced cancel escalates the open incident to `PRIORITY_1_CRITICAL_IMMEDIATE` and adds `COERCION_DURESS_ALERT` rather than closing the incident.
    - **Unrecognized / Silent Alarm Escalation (`NEEDS_REVIEW`):** Verifies that `UNCLASSIFIED_SILENT_ALARM` or non-empty `unrecognized` flags `needsOperatorReview = true` (`NEEDS_REVIEW`) while still dispatching an available responder.
    - **Decline & Reassignment:** Verifies that `DECLINED` on `dispatches.status-changed` releases the first responder back to `AVAILABLE`, excludes them from re-selection for that incident, and assigns the next nearest `AVAILABLE` responder.
-   - **Full Lifecycle to `RESOLVED`:** Verifies `ACCEPTED` (`RESERVED` → `BUSY`), `EN_ROUTE`, `ON_SCENE`, and `RESOLVED` (`BUSY` → `AVAILABLE`).
+   - **Full Lifecycle to `RESOLVED`:** Verifies `ACCEPTED` (`RESERVED` → `BUSY`), `EN_ROUTE`, `ON_SCENE`, and `RESOLVED` (`BUSY` → `AVAILABLE`), confirming `RealtimeEventBroadcaster` emits `incident:created`, `incident:updated`, `responder:updated`, and `dispatch:assigned` across each transition.
+   - **Socket.IO Handshake & Real-Time Event Delivery (`socketIoBroadcasterHandshakeAndRealtimeEventDeliveryWorksEndToEnd`):** Verifies the Engine.IO v4 open handshake (`0{"sid":...}`), Socket.IO namespace connect (`40{"sid":...}`), and immediate `DeferredResult` push of `42["incident:created", ...]`.
 
 ### 6.2 CLI Verification Commands
 

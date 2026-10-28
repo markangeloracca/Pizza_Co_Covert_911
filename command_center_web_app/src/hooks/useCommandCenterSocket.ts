@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { io, type Socket } from "socket.io-client"
 import { getStoredOperatorSession } from "@/services/auth"
 import type { DispatchAssignment, Incident, ResponderUnit } from "@/types"
@@ -16,15 +16,26 @@ export function useCommandCenterSocket({
 }: UseCommandCenterSocketOptions) {
   const [socketConnected, setSocketConnected] = useState(false)
 
+  const onIncidentUpsertRef = useRef(onIncidentUpsert)
+  const onResponderUpsertRef = useRef(onResponderUpsert)
+  const onAssignmentAppendedRef = useRef(onAssignmentAppended)
+
+  useEffect(() => {
+    onIncidentUpsertRef.current = onIncidentUpsert
+    onResponderUpsertRef.current = onResponderUpsert
+    onAssignmentAppendedRef.current = onAssignmentAppended
+  }, [onIncidentUpsert, onResponderUpsert, onAssignmentAppended])
+
   useEffect(() => {
     const socketUrl = import.meta.env.VITE_SOCKET_IO_URL || window.location.origin
     const session = getStoredOperatorSession()
 
     const socket: Socket = io(socketUrl, {
       path: "/socket.io",
-      transports: ["websocket", "polling"],
-      reconnectionAttempts: 5,
-      reconnectionDelay: 3000,
+      transports: ["polling", "websocket"],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 2000,
       auth: session.accessToken ? { token: session.accessToken } : undefined,
     })
 
@@ -33,22 +44,25 @@ export function useCommandCenterSocket({
     socket.on("connect_error", () => setSocketConnected(false))
 
     socket.on("incident:created", (incident: Incident) => {
-      onIncidentUpsert(incident)
+      onIncidentUpsertRef.current(incident)
     })
     socket.on("incident:updated", (incident: Incident) => {
-      onIncidentUpsert(incident)
+      onIncidentUpsertRef.current(incident)
     })
     socket.on("responder:updated", (responder: ResponderUnit) => {
-      onResponderUpsert(responder)
+      onResponderUpsertRef.current(responder)
     })
     socket.on("dispatch:assigned", (assignment: DispatchAssignment) => {
-      onAssignmentAppended?.(assignment)
+      onAssignmentAppendedRef.current?.(assignment)
+    })
+    socket.on("dispatch:status-changed", (assignment: DispatchAssignment) => {
+      onAssignmentAppendedRef.current?.(assignment)
     })
 
     return () => {
       socket.disconnect()
     }
-  }, [onIncidentUpsert, onResponderUpsert, onAssignmentAppended])
+  }, [])
 
   return { socketConnected }
 }

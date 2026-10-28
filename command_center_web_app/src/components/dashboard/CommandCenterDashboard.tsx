@@ -28,9 +28,6 @@ import { useCommandCenterSocket } from "@/hooks/useCommandCenterSocket"
 import { useDebouncedValue } from "@/hooks/useDebouncedValue"
 import { useThemeMode } from "@/hooks/useThemeMode"
 import {
-  CALGARY_SEED_ASSIGNMENTS,
-  CALGARY_SEED_INCIDENTS,
-  CALGARY_SEED_RESPONDERS,
   dispatchApi,
   haversineDistanceKm,
 } from "@/services/api"
@@ -67,13 +64,9 @@ export function CommandCenterDashboard() {
   const [passwordInput, setPasswordInput] = useState<string>("CmdCenter1!2026")
   const [authLoading, setAuthLoading] = useState(false)
 
-  const [incidents, setIncidents] = useState<Incident[]>(CALGARY_SEED_INCIDENTS)
-  const [responders, setResponders] = useState<ResponderUnit[]>(
-    CALGARY_SEED_RESPONDERS
-  )
-  const [assignments, setAssignments] = useState<DispatchAssignment[]>(
-    CALGARY_SEED_ASSIGNMENTS
-  )
+  const [incidents, setIncidents] = useState<Incident[]>([])
+  const [responders, setResponders] = useState<ResponderUnit[]>([])
+  const [assignments, setAssignments] = useState<DispatchAssignment[]>([])
   const [liveBackend, setLiveBackend] = useState(false)
   const [syncing, setSyncing] = useState(false)
 
@@ -98,32 +91,33 @@ export function CommandCenterDashboard() {
   )
 
   const searchInputRef = useRef<HTMLInputElement | null>(null)
+  const incidentsRef = useRef<Incident[]>(incidents)
+  incidentsRef.current = incidents
   const queuePanelId = useId()
 
-  // Load initial state from command_center_service via API Gateway (with graceful seed fallback)
+  // Load live state from command_center_service
   const fetchTelemetry = useCallback(async (signal?: AbortSignal) => {
     setSyncing(true)
     try {
-      const [incResult, respResult, assignData] = await Promise.all([
+      const [incResult, respResult, assignResult] = await Promise.all([
         dispatchApi.getIncidents(signal),
         dispatchApi.getResponders(signal),
         dispatchApi.getAssignments(signal),
       ])
 
-      if (incResult.liveBackend && incResult.data.length > 0) {
+      if (incResult.liveBackend) {
         setIncidents(incResult.data)
         setLiveBackend(true)
-      } else if (incResult.liveBackend) {
-        // Backend is reachable; merge seed incidents if DB is freshly started with 0 incidents
+      }
+
+      if (respResult.liveBackend) {
+        setResponders(respResult.data)
         setLiveBackend(true)
       }
 
-      if (respResult.liveBackend && respResult.data.length > 0) {
-        setResponders(respResult.data)
-      }
-
-      if (assignData.length > 0) {
-        setAssignments(assignData)
+      if (assignResult.liveBackend) {
+        setAssignments(assignResult.data)
+        setLiveBackend(true)
       }
     } finally {
       setSyncing(false)
@@ -138,15 +132,47 @@ export function CommandCenterDashboard() {
 
   // Real-time Socket.IO event handlers
   const handleIncidentUpsert = useCallback((incoming: Incident) => {
+    setLiveBackend(true)
+    const existing = incidentsRef.current.find(
+      (i) => i.incidentId === incoming.incidentId
+    )
+
+    if (!existing) {
+      toast.error(
+        `Incoming ${CATEGORY_LABELS[incoming.incidentCategory].label}`,
+        {
+          description: `${incoming.victimName} · ${incoming.fullAddress}`,
+        }
+      )
+      setHighlightedId(incoming.incidentId)
+    } else if (
+      incoming.latestReportStatus === "COERCION_DURESS_ESCALATION" &&
+      existing.latestReportStatus !== "COERCION_DURESS_ESCALATION"
+    ) {
+      toast.error(`DURESS PIN 9999 Escalation (${incoming.incidentId})`, {
+        description: `${incoming.victimName} · Escalated to P1 Critical Immediate`,
+      })
+      setHighlightedId(incoming.incidentId)
+    } else if (existing.state !== incoming.state) {
+      toast.info(`Incident ${incoming.incidentId} → ${incoming.state}`, {
+        description: `${incoming.victimName}${
+          incoming.assignedResponderId
+            ? ` · Unit ${incoming.assignedResponderId}`
+            : ""
+        }`,
+      })
+    } else if (
+      incoming.covertNotesHistory.length > existing.covertNotesHistory.length ||
+      incoming.tacticalFlags.length > existing.tacticalFlags.length
+    ) {
+      toast.warning(`Situation Update (${incoming.incidentId})`, {
+        description: `${incoming.victimName} · ${incoming.fullAddress}`,
+      })
+    }
+
     setIncidents((prev) => {
       const exists = prev.some((i) => i.incidentId === incoming.incidentId)
       if (!exists) {
-        toast.error(
-          `Incoming ${CATEGORY_LABELS[incoming.incidentCategory].label}`,
-          {
-            description: `${incoming.victimName} · ${incoming.fullAddress}`,
-          }
-        )
         return [incoming, ...prev]
       }
       return prev.map((i) =>
@@ -156,6 +182,7 @@ export function CommandCenterDashboard() {
   }, [])
 
   const handleResponderUpsert = useCallback((incoming: ResponderUnit) => {
+    setLiveBackend(true)
     setResponders((prev) => {
       const exists = prev.some((r) => r.responderId === incoming.responderId)
       if (!exists) return [...prev, incoming]
@@ -167,6 +194,7 @@ export function CommandCenterDashboard() {
 
   const handleAssignmentAppended = useCallback(
     (incoming: DispatchAssignment) => {
+      setLiveBackend(true)
       setAssignments((prev) => [
         incoming,
         ...prev.filter((a) => a.assignmentId !== incoming.assignmentId),
@@ -180,6 +208,14 @@ export function CommandCenterDashboard() {
     onResponderUpsert: handleResponderUpsert,
     onAssignmentAppended: handleAssignmentAppended,
   })
+
+  // Sync latest snapshot when Socket.IO connects
+  useEffect(() => {
+    if (!socketConnected) return
+    const controller = new AbortController()
+    void fetchTelemetry(controller.signal)
+    return () => controller.abort()
+  }, [socketConnected, fetchTelemetry])
 
   // Global `/` shortcut to open & focus search bar (modeled on filipino-fill)
   useEffect(() => {
@@ -732,7 +768,7 @@ export function CommandCenterDashboard() {
             ) : (
               <span className="flex items-center gap-1.5 font-medium text-amber-600 dark:text-amber-400">
                 <WifiOff className="size-3.5" />
-                {liveBackend ? "REST Connected" : "Calgary Tactical Seed"}
+                {liveBackend ? "REST Connected" : "Backend Offline"}
               </span>
             )}
             <span className="text-border">|</span>
