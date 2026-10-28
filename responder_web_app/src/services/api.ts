@@ -1,4 +1,4 @@
-// REST client for the responder APIs on order_service, via api-gateway
+// REST client for the responder APIs on responder_service, via api-gateway
 import type { Coordinates, Dispatch, ResponderAction } from '@/types'
 import { AuthError, getAccessToken } from './auth'
 

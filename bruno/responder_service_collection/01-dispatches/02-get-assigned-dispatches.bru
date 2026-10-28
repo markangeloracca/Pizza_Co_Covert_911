@@ -1,0 +1,108 @@
+meta {
+  name: 02 - Get Assigned Dispatches for Responder (GET /api/v1/responders/dispatches)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{gatewayUrl}}/api/v1/responders/dispatches
+  body: none
+  auth: inherit
+}
+
+headers {
+  Accept: application/json
+  X-User-Id: {{responder1Username}}
+}
+
+script:post-response {
+  // Save the responder's current (active) dispatch so requests 03-05 act on a real dispatch
+  if (res.status === 200 && Array.isArray(res.body)) {
+    const active = res.body.find((d) => !["RESOLVED", "DECLINED", "REASSIGNED"].includes(d.status));
+    if (active) {
+      bru.setEnvVar("dispatchId", active.incidentId);
+    }
+  }
+}
+
+docs {
+  # Get Active Dispatches Assigned to Responder (`GET /api/v1/responders/dispatches`)
+  
+  Returns the dispatches received on `dispatches.assigned` for the signed-in responder (`responder1`), active ones first, each with its current `status` and `statusHistory`.
+  
+  **Run this before 03-05:** its post-response script saves the first active dispatch's `incidentId` as `{{dispatchId}}`.
+  A responder can only act on their own, real dispatches, so a made-up `dispatchId` returns `404`.
+  
+  To get a dispatch: run `00-auth/01-login-responder1`, put the responder on duty (`01-update-responder-presence`), then place an order from the **Order Service collection** (`02-customer-orders/01-place-order`) — the command center dispatches the nearest available responder.
+}
+
+example {
+  name: 200 OK - Active Dispatch Assignment for Responder1
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/responders/dispatches
+    method: GET
+    mode: none
+    headers: {
+      Accept: application/json
+      Authorization: Bearer {{accessToken}}
+      X-User-Id: responder1
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        [
+          {
+            "eventId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+            "eventType": "dispatches.assigned",
+            "occurredAt": "2026-10-27T01:30:05Z",
+            "incidentId": "b862e997-5904-403f-a561-8bfe1fb86dc1",
+            "orderId": "22222222-2222-2222-2222-222222222222",
+            "responderId": "responder1",
+            "priorityLevel": "PRIORITY_1_CRITICAL_IMMEDIATE",
+            "incidentCategory": "VIOLENT_ASSAULT",
+            "suspectStatus": "SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER",
+            "tacticalFlags": [
+              "INDICATOR_NOT_MOVING",
+              "INDICATOR_BLEEDING",
+              "SILENT_APPROACH_NO_SIRENS",
+              "CHILDREN_PRESENT_IN_RESIDENCE"
+            ],
+            "location": {
+              "lat": 51.05342,
+              "lng": -114.08419,
+              "fullAddress": "101 Maple Ave NW, Calgary, AB, Apt 304 (Buzz 304, back door unlocked)"
+            },
+            "subject": {
+              "victimId": "customer1",
+              "name": "Alice Mercer",
+              "phone": "+14035550101",
+              "homeAddress": "101 Maple Ave NW, Calgary, AB",
+              "emergencyContact": {
+                "name": "Evelyn Mercer",
+                "phone": "+14035550191",
+                "relationship": "Sister"
+              }
+            },
+            "status": "DISPATCHED",
+            "statusHistory": [
+              { "status": "DISPATCHED", "at": "2026-10-27T01:30:05Z" }
+            ],
+            "receivedAt": "2026-10-27T01:30:05Z",
+            "updatedAt": "2026-10-27T01:30:05Z"
+          }
+        ]
+      '''
+    }
+  }
+}

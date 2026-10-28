@@ -1,4 +1,4 @@
-// REST API and live-stream clients (order_service via api-gateway / Keycloak IAM)
+// REST API and live-stream clients (responder_service via api-gateway / Keycloak IAM)
 export * from './api'
 export * from './auth'
 export * from './dispatchStream'

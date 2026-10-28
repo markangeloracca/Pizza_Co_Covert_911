@@ -1,8 +1,10 @@
-# Technical Implementation Plan: Responder Service (`order_service` Responder Edge + `api-gateway`)
+# Technical Implementation Plan: Responder Service (`responder_service` + `api-gateway`)
 
 ## 1. Purpose & Architectural Role
 
-The **Responder Service** is the backend for field responders in the Pizza Co. architecture. It is not a separate microservice: following the project proposal ("the mobile apps produce nothing… they call `order_api` over REST, and it publishes on their behalf — this keeps broker credentials off phones"), it lives as the **responder edge inside `order_service`** (Port `8082`, package `com.pizzaco.orderservice`), protected by **`api-gateway`** (Port `8080`) with Keycloak.
+The **Responder Service** is the backend for field responders in the Pizza Co. architecture: its own microservice, **`responder_service`** (Port `8086`, package `com.pizzaco.responder`), the backend counterpart of `responder_web_app` in the same way `command_center_service` backs `command_center_web_app`. It is protected by **`api-gateway`** (Port `8080`) with Keycloak.
+
+The project proposal's rule that "the mobile apps produce nothing… they call `order_api` over REST, and it publishes on their behalf — this keeps broker credentials off phones" still holds: the responder app only calls REST endpoints through the gateway, and `responder_service` publishes to Kafka on its behalf. An earlier version lived inside `order_service`; it was split out so each service owns one concern and can be deployed and scaled on its own.
 
 It delivers three user stories for [`responder_web_app`](responder_web_app_implementation_plan.md) (`:5174`):
 
@@ -27,13 +29,12 @@ It delivers three user stories for [`responder_web_app`](responder_web_app_imple
                 │ 3. X-User-Id: responder1 · X-Responder-Callsign: UNIT-101
                 ▼
 ┌───────────────────────────────────────────────────────────────────────────┐
-│ order_service (Port 8082) — Responder Edge                                │
+│ responder_service (Port 8086)                                             │
 │ • Serves REST API (/api/v1/responders/**) + live stream (SSE)             │
-│ • Consumes `dispatches.assigned` (group: order-service-dispatch-group)    │
+│ • Consumes `dispatches.assigned` (group: responder-service-dispatch-group)│
 │ • Keeps each responder's dispatch inbox & forward-only lifecycle          │
 │ • Publishes `responders.presence-updated` (key = responderId)             │
 │ • Publishes `dispatches.status-changed` (key = incidentId), confirmed     │
-│ • Advances the caller's covert pizza tracker                              │
 └───────────────┬───────────────────────────────────────────▲───────────────┘
                 │ produce:                                  │ produce: dispatches.assigned
                 │ • responders.presence-updated             │
@@ -43,6 +44,9 @@ It delivers three user stories for [`responder_web_app`](responder_web_app_imple
 │ command_center_service (8084)  │ ─────────────────────────┘
 │ (unchanged)                    │
 └────────────────────────────────┘
+
+  order_service (8082) also reads `dispatches.assigned` and `dispatches.status-changed`
+  (group: order-service-tracker-group) to move the caller's covert pizza tracker.
 ```
 
 ### Core Architectural Rules
@@ -51,7 +55,7 @@ It delivers three user stories for [`responder_web_app`](responder_web_app_imple
 2. **Forward-Only Lifecycle:** Status moves `DISPATCHED → ACCEPTED → EN_ROUTE → ON_SCENE → RESOLVED`. A responder must accept first, may skip ahead (e.g. `EN_ROUTE → RESOLVED`), can only decline before going en route, and can never move backwards. Invalid moves return `409 Conflict`.
 3. **Confirm Before Recording:** Presence and status events wait for Kafka's acknowledgement before the step is recorded. If Kafka is unavailable the responder receives `503` and the dispatch stays unchanged, so a step is never shown as done when the command center did not receive it.
 4. **Push, Don't Poll:** New dispatches, new details on an existing dispatch, and reassignments are pushed to every connected device of that responder the moment they happen.
-5. **Preserve the Cover Story:** The caller's pizza tracker follows the responder (`DISPATCHED → PREPARING_IN_KITCHEN`, `ACCEPTED → IN_THE_OVEN`, `EN_ROUTE`/`ON_SCENE → OUT_FOR_DELIVERY`, `RESOLVED → DELIVERED`) and all error messages stay neutral pizza-store wording.
+5. **Preserve the Cover Story:** The caller's pizza tracker follows the responder (`DISPATCHED → PREPARING_IN_KITCHEN`, `ACCEPTED → IN_THE_OVEN`, `EN_ROUTE`/`ON_SCENE → OUT_FOR_DELIVERY`, `RESOLVED → DELIVERED`) and all error messages stay neutral pizza-store wording. `order_service` owns the tracker and follows the same Kafka events (§5.7); `responder_service` never calls it directly.
 6. **Command Center Untouched:** The responder service integrates with `command_center_service` and `command_center_web_app` exactly as the team built them — only through the existing Kafka topics.
 
 ---
@@ -116,13 +120,13 @@ Only `AVAILABLE` and `OFF_DUTY` can be reported by a responder; anything else re
 
 | # | Kafka Topic & Trigger | Handler Method | State & Behavior Changes |
 | :-: | :--- | :--- | :--- |
-| **1** | `dispatches.assigned` (new incident for this responder) | `DispatchAssignedConsumer.onDispatchAssigned` → `ResponderDispatchService.recordAssignedDispatch` | Deduplicates `eventId`. Adds the dispatch to the responder's inbox as `DISPATCHED`, sets the caller's order to `PREPARING_IN_KITCHEN`, and pushes `dispatch:assigned` to the responder's devices. |
+| **1** | `dispatches.assigned` (new incident for this responder) | `DispatchAssignedConsumer.onDispatchAssigned` → `ResponderDispatchService.recordAssignedDispatch` | Deduplicates `eventId`. Adds the dispatch to the responder's inbox as `DISPATCHED` and pushes `dispatch:assigned` to the responder's devices. (`order_service` sets the caller's order to `PREPARING_IN_KITCHEN`.) |
 | **2** | `dispatches.assigned` (same incident, same responder) | `ResponderDispatchService.recordAssignedDispatch` | Command center republished with updated details (e.g. caller's follow-up order, duress escalation). Updates flags / priority / location, **keeps** the responder's progress, pushes `dispatch:updated`. |
 | **3** | `dispatches.assigned` (same incident, different responder) | `ResponderDispatchService.recordAssignedDispatch` | If the previous responder's dispatch is still active → marks it `REASSIGNED` and pushes `dispatch:revoked` to them. The new responder receives it as in #1. |
-| **4** | Responder taps *Go on duty / off duty* or moves | `ResponderDispatchService.updatePresence` → `OrderKafkaProducer.publishResponderPresence` | Publishes `responders.presence-updated` (`AVAILABLE` / `OFF_DUTY` + GPS, key = `responderId`) and waits for Kafka's acknowledgement. |
-| **5** | Responder accepts / declines | `ResponderDispatchService.acceptDispatch` / `declineDispatch` | Validates ownership & lifecycle (§2.1), publishes `dispatches.status-changed` (`ACCEPTED` / `DECLINED` + reason, key = `incidentId`), then records the step and pushes `dispatch:updated`. `ACCEPTED` sets the caller's order to `IN_THE_OVEN`. |
+| **4** | Responder taps *Go on duty / off duty* or moves | `ResponderDispatchService.updatePresence` → `ResponderKafkaProducer.publishResponderPresence` | Publishes `responders.presence-updated` (`AVAILABLE` / `OFF_DUTY` + GPS, key = `responderId`) and waits for Kafka's acknowledgement. |
+| **5** | Responder accepts / declines | `ResponderDispatchService.acceptDispatch` / `declineDispatch` | Validates ownership & lifecycle (§2.1), publishes `dispatches.status-changed` (`ACCEPTED` / `DECLINED` + reason, key = `incidentId`), then records the step and pushes `dispatch:updated`. (`order_service` moves the caller's order to `IN_THE_OVEN` on `ACCEPTED`.) |
 | **6** | Responder reports progress | `ResponderDispatchService.updateDispatchStatus` | Same as #5 for `EN_ROUTE` / `ON_SCENE` (caller's order → `OUT_FOR_DELIVERY`) and `RESOLVED` (→ `DELIVERED`). |
-| **7** | Kafka does not acknowledge within 10 s | `OrderKafkaProducer.sendAndConfirm` | Throws `EventRelayException` → `503 Service Unavailable`. Nothing is recorded; the responder can retry. |
+| **7** | Kafka does not acknowledge within 10 s | `ResponderKafkaProducer.sendAndConfirm` | Throws `EventRelayException` → `503 Service Unavailable`. Nothing is recorded; the responder can retry. |
 
 ---
 
@@ -134,34 +138,45 @@ api-gateway/src/main/java/com/pizzaco/apigateway/
     ├── SecurityConfig.java                 # NEW  Keycloak JWT validation; ROLE_RESPONDER on /api/v1/responders/**
     └── JwtIdentityHeaderFilter.java        # NEW  Replaces client X-User-* headers with verified token claims
 
-order_service/src/main/java/com/pizzaco/orderservice/
+responder_service/src/main/java/com/pizzaco/responder/
+├── ResponderServiceApplication.java
 ├── config/
-│   ├── PizzaStoreExceptionHandler.java     # + 409 (transition), 503 (Kafka), 401 (missing identity) handlers
-│   └── SchedulingConfig.java               # NEW  Enables the live-stream keep-alive
+│   ├── ResponderExceptionHandler.java      # 400 / 401 / 404 / 409 (transition) / 503 (Kafka), neutral wording
+│   ├── OpenApiConfig.java                  # Swagger UI at :8086/swagger-ui.html
+│   └── SchedulingConfig.java               # Enables the live-stream keep-alive
 ├── controller/
 │   └── ResponderController.java            # REST endpoints + GET /stream (/api/v1/responders/**)
 ├── messaging/
-│   ├── DispatchAssignedConsumer.java       # Consumes dispatches.assigned (eventId deduplication)   [existing]
-│   ├── OrderKafkaProducer.java             # Publishes presence & status changes and waits for acknowledgement
-│   ├── ResponderNotificationHub.java       # NEW  Server-Sent Events: snapshot, assigned / updated / revoked, keep-alive
-│   └── EventRelayException.java            # NEW  Kafka did not acknowledge → 503
+│   ├── DispatchAssignedConsumer.java       # Consumes dispatches.assigned (eventId deduplication)
+│   ├── ResponderKafkaProducer.java         # Publishes presence & status changes and waits for acknowledgement
+│   ├── ResponderPresenceEventPublisher.java
+│   ├── DispatchStatusEventPublisher.java
+│   ├── ResponderNotificationHub.java       # Server-Sent Events: snapshot, assigned / updated / revoked, keep-alive
+│   └── EventRelayException.java            # Kafka did not acknowledge → 503
 ├── model/
-│   └── ResponderModels.java                # + ResponderDispatchView, StatusChange
+│   └── ResponderModels.java                # Requests, Kafka events, ResponderDispatchView, StatusChange
 └── service/
     ├── ResponderDispatchOperations.java    # Responder use cases (interface)
-    ├── ResponderDispatchService.java       # Per-responder inbox, ownership, forward-only lifecycle, covert tracker
-    ├── ResponderDispatchNotifier.java      # NEW  "Push this change to the responder" (implemented by the hub)
-    ├── DispatchLifecycle.java              # NEW  DISPATCHED, ACCEPTED, EN_ROUTE, ON_SCENE, RESOLVED, DECLINED, REASSIGNED
-    └── DispatchTransitionException.java    # NEW  Move not allowed → 409
+    ├── ResponderDispatchService.java       # Per-responder inbox, ownership, forward-only lifecycle
+    ├── ResponderDispatchNotifier.java      # "Push this change to the responder" (implemented by the hub)
+    ├── DispatchLifecycle.java              # DISPATCHED, ACCEPTED, EN_ROUTE, ON_SCENE, RESOLVED, DECLINED, REASSIGNED
+    └── DispatchTransitionException.java    # Move not allowed → 409
+
+order_service/src/main/java/com/pizzaco/orderservice/   (pizza tracker classes)
+├── config/KafkaConfig.java                 # One listener factory per dispatch event type
+├── messaging/DispatchProgressConsumer.java # Reads dispatches.assigned + dispatches.status-changed
+├── model/DispatchEvents.java               # The fields of those events the tracker needs
+└── service/CovertOrderTracker.java         # Maps responder progress onto the caller's pizza status
 ```
 
 | Class | Single Responsibility |
 | :--- | :--- |
 | `ResponderController` | HTTP layer only — reads the verified responder id and delegates |
-| `ResponderDispatchService` | Business rules: whose dispatch it is, which move is allowed, what the caller's tracker shows |
+| `ResponderDispatchService` | Business rules: whose dispatch it is and which move is allowed |
 | `DispatchLifecycle` | Single source of truth for the status order and allowed moves |
 | `ResponderNotificationHub` | Keeps each responder's live connections and pushes events to them |
-| `OrderKafkaProducer` | Publishes presence and status events and confirms delivery |
+| `ResponderKafkaProducer` | Publishes presence and status events and confirms delivery |
+| `CovertOrderTracker` (`order_service`) | Moves the caller's pizza tracker from the dispatch events |
 
 ---
 
@@ -171,7 +186,7 @@ order_service/src/main/java/com/pizzaco/orderservice/
 
 #### `DispatchLifecycle.java`
 ```java
-package com.pizzaco.orderservice.service;
+package com.pizzaco.responder.service;
 
 public enum DispatchLifecycle {
     DISPATCHED,
@@ -244,7 +259,6 @@ private synchronized DispatchStatusChangedEvent transition(
     dispatchStatusPublisher.publishDispatchStatusChanged(event);   // waits for Kafka; failure → 503, nothing changed
 
     moveTo(dispatch, next, event.occurredAt());                    // only now is the step recorded
-    updateCovertOrder(dispatch, next);                             // caller's pizza tracker
     notifier.dispatchUpdated(dispatch.view());                     // push to the responder's other devices
     return event;
 }
@@ -253,7 +267,7 @@ private synchronized DispatchStatusChangedEvent transition(
 **Rules:**
 1. Dispatches are stored per `responderId + incidentId`, so a reassigned incident is a separate dispatch for each responder.
 2. Validation happens before publishing; publishing happens before recording.
-3. Covert order mapping: `DISPATCHED → PREPARING_IN_KITCHEN`, `ACCEPTED → IN_THE_OVEN`, `EN_ROUTE` / `ON_SCENE → OUT_FOR_DELIVERY`, `RESOLVED → DELIVERED`.
+3. The caller's pizza tracker is not touched here: `order_service` reads the published event (§5.7).
 
 ---
 
@@ -322,7 +336,7 @@ Implemented as described in [`keycloak_api_gateway_implementation_plan.md`](keyc
 )
 ```
 
-| Header Sent to `order_service` | Keycloak Claim | Example |
+| Header Sent to `responder_service` | Keycloak Claim | Example |
 | :--- | :--- | :--- |
 | `X-User-Id` | `preferred_username` (fallback `sub`) | `responder1` |
 | `X-User-Name` | `name` | `Liam Chen` |
@@ -333,7 +347,7 @@ Any of these headers sent by the client are **removed** and replaced with the to
 
 ---
 
-### 5.6 Confirmed Kafka Publishing (`OrderKafkaProducer.java`)
+### 5.6 Confirmed Kafka Publishing (`ResponderKafkaProducer.java`)
 
 ```java
 private void sendAndConfirm(String topic, String key, Object event) {
@@ -348,7 +362,24 @@ private void sendAndConfirm(String topic, String key, Object event) {
 }
 ```
 
-Used for `responders.presence-updated` and `dispatches.status-changed`. The customer `orders.placed` publishing is unchanged.
+Used for `responders.presence-updated` and `dispatches.status-changed`.
+
+---
+
+### 5.7 Covert Pizza Tracker (`order_service` → `CovertOrderTracker.java`)
+
+`order_service` follows `dispatches.assigned` and `dispatches.status-changed` (group `order-service-tracker-group`) and moves the caller's order:
+
+| Event | Caller's Pizza Tracker |
+| :--- | :--- |
+| `dispatches.assigned` for a **new** responder on the order | `PREPARING_IN_KITCHEN` |
+| `dispatches.assigned` republished for the **same** responder (follow-up details) | unchanged |
+| `ACCEPTED` | `IN_THE_OVEN` |
+| `EN_ROUTE`, `ON_SCENE` | `OUT_FOR_DELIVERY` |
+| `RESOLVED` | `DELIVERED` |
+| `DECLINED` | unchanged; the next assignment counts as new |
+
+The tracker updates a few milliseconds after the responder's step instead of in the same call, which the caller cannot notice.
 
 ---
 
@@ -356,7 +387,7 @@ Used for `responders.presence-updated` and `dispatches.status-changed`. The cust
 
 ### 6.1 Unit & Integration Tests
 
-1. **`ResponderDispatchServiceTest` (`order_service`, 11 tests):**
+1. **`ResponderDispatchServiceTest` (`responder_service`, 11 tests):**
    - **Targeted Delivery:** A new `dispatches.assigned` reaches only the assigned responder's inbox and live stream.
    - **Full Lifecycle Relay:** `ACCEPTED → EN_ROUTE → ON_SCENE → RESOLVED` are each published on `dispatches.status-changed` with the right `incidentId` and `responderId`, and recorded in `statusHistory`.
    - **Forward-Only Rules:** Must accept first; can't move backwards; can't decline once on scene; can't change a resolved dispatch.
@@ -367,16 +398,17 @@ Used for `responders.presence-updated` and `dispatches.status-changed`. The cust
    - **Decline & Reassignment:** After a decline, the next responder receives the incident; the decliner keeps it as `DECLINED`.
    - **Reassignment Notice:** If the command center reassigns an active dispatch, the previous responder gets `dispatch:revoked`.
    - **Inbox Order & Presence:** Active dispatches are listed first; presence accepts only `AVAILABLE` / `OFF_DUTY`.
-2. **`ResponderControllerTest` (`order_service`, 3 tests):** Live stream sends a snapshot then pushes new dispatches immediately (and never another responder's); endpoints return clear `400` / `401` / `404` / `409`; Kafka outage returns `503`.
-3. **`ResponderRouteSecurityTest` (`api-gateway`, 5 tests):** No token → `401`; invalid token → `401`; customer or dispatcher token → `403`; a responder reaches `order_service` with their **verified** identity even when sending a spoofed `X-User-Id`; Keycloak realm roles become authorities.
-4. **`OrderServiceTest` (team's existing test, unchanged):** The caller's covert pizza tracker follows the responder through the dispatch.
+2. **`ResponderControllerTest` (`responder_service`, 3 tests):** Live stream sends a snapshot then pushes new dispatches immediately (and never another responder's); endpoints return clear `400` / `401` / `404` / `409`; Kafka outage returns `503`.
+3. **`ResponderRouteSecurityTest` (`api-gateway`, 5 tests):** No token → `401`; invalid token → `401`; customer or dispatcher token → `403`; a responder's request is routed to `responder_service` with their **verified** identity even when sending a spoofed `X-User-Id`; Keycloak realm roles become authorities.
+4. **`OrderServiceTest` (`order_service`):** The caller's covert pizza tracker follows the responder through the dispatch (team's existing scenario, now driven by the dispatch events), and only goes back to the kitchen when a new responder takes the order.
 
 ### 6.2 CLI Verification Commands
 
 ```bash
 # Run unit tests
-cd order_service && ./mvnw test        # 19 tests
-cd api-gateway   && ./mvnw test        # 6 tests
+cd responder_service && ./mvnw test   # 15 tests
+cd order_service     && ./mvnw test   # 6 tests
+cd api-gateway       && ./mvnw test   # 6 tests
 
 # Sign in as responder1 (Keycloak) and keep the token
 TOKEN=$(curl -s -X POST http://localhost:8081/realms/pizza-co/protocol/openid-connect/token \
@@ -398,14 +430,15 @@ curl -X PATCH http://localhost:8080/api/v1/responders/dispatches/<incidentId>/st
 
 # Confirm the command center was updated
 curl http://localhost:8080/api/v1/dispatch/incidents
-open http://localhost:8082/swagger-ui.html
+open http://localhost:8086/swagger-ui.html
 ```
 
 ### 6.3 Measured Results (Local Stack)
 
 | Check | Result |
 | :--- | :--- |
-| Order placed → `dispatch:assigned` on the responder's stream (5 runs, through adapter, command center, Kafka, `order_service`, `api-gateway`) | median **16 ms**, worst 112 ms |
+| Order placed → `dispatch:assigned` on the responder's stream (5 runs, through adapter, command center, Kafka, `responder_service`, `api-gateway`) | median **23 ms**, worst 70 ms (16 ms median before the split) |
+| Caller's pizza tracker after each responder step (`order_service` reading the dispatch events) | `PREPARING_IN_KITCHEN` → `IN_THE_OVEN` → `OUT_FOR_DELIVERY` → `DELIVERED`, within 0.5 s of each step |
 | Command-center manual assign → responder's inbox | **9–13 ms** |
 | Responder `ACCEPTED` / `EN_ROUTE` / `ON_SCENE` / `RESOLVED` → command-center incident state | Reflected at every step |
 | Responder `DECLINED` → command center reassigns next nearest unit | ✅ (`EMS-202`) |
@@ -416,6 +449,7 @@ open http://localhost:8082/swagger-ui.html
 
 | Limitation | Suggested Next Step |
 | :--- | :--- |
-| Dispatch inboxes are in memory; restarting `order_service` empties them while the command center keeps its assignments | Persist dispatches in `order_db` (PostgreSQL) or rebuild the inbox from `dispatches.assigned` on start-up |
+| Dispatch inboxes are in memory; restarting `responder_service` empties them while the command center keeps its assignments | Persist dispatches in a `responder_db` (PostgreSQL) or rebuild the inbox from `dispatches.assigned` on start-up |
+| The pizza tracker's "current responder per order" is in memory too; a restarted `order_service` treats the next assignment for an order as new | Persist it with the orders once `order_service` moves to `order_db` |
 | A verified safe-PIN cancellation isn't sent to the responder (no "dispatch cancelled" event exists) | Add a cancellation event in `command_center_service` (owner's decision) |
 | Customer and dispatcher routes are not yet enforced at the gateway | Switch to `ROLE_CUSTOMER` / `ROLE_DISPATCHER` once those apps send Keycloak tokens |

@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.mockJwt;
 
 /**
- * Responder routes require a Keycloak token with ROLE_RESPONDER, and order_service receives the
+ * Responder routes require a Keycloak token with ROLE_RESPONDER, and responder_service receives the
  * token's identity rather than whatever X-User-* headers the client sent.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -30,8 +30,8 @@ import static org.springframework.security.test.web.reactive.server.SecurityMock
 @AutoConfigureWebTestClient
 class ResponderRouteSecurityTest {
 
-    /** Stand-in for order_service that echoes the identity headers it received. */
-    private static final DisposableServer ORDER_SERVICE = HttpServer.create()
+    /** Stand-in for responder_service that echoes the identity headers it received. */
+    private static final DisposableServer RESPONDER_SERVICE = HttpServer.create()
         .port(0)
         .route(routes -> routes.route(request -> true, (request, response) -> response.sendString(Mono.just(
             request.requestHeaders().get("X-User-Id") + "|" + request.requestHeaders().get("X-Responder-Callsign")))))
@@ -39,12 +39,12 @@ class ResponderRouteSecurityTest {
 
     @DynamicPropertySource
     static void routeToStub(DynamicPropertyRegistry registry) {
-        registry.add("ORDER_SERVICE_URL", () -> "http://localhost:" + ORDER_SERVICE.port());
+        registry.add("RESPONDER_SERVICE_URL", () -> "http://localhost:" + RESPONDER_SERVICE.port());
     }
 
     @AfterAll
     static void stopStub() {
-        ORDER_SERVICE.disposeNow();
+        RESPONDER_SERVICE.disposeNow();
     }
 
     @Autowired
@@ -80,7 +80,7 @@ class ResponderRouteSecurityTest {
     }
 
     @Test
-    void respondersReachOrderServiceWithTheirVerifiedIdentityNotASpoofedOne() {
+    void respondersReachResponderServiceWithTheirVerifiedIdentityNotASpoofedOne() {
         client.mutate()
             .apply(mockJwt()
                 .jwt(jwt -> jwt.subject("36105bea-ca64-4311-b745-3bcce6e1a01f")

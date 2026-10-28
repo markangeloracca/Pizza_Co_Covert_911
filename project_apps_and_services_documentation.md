@@ -21,6 +21,7 @@ All platform components are orchestrated in dependency order by [start-all.sh](f
 | **4** | **Order Service (+ Swagger UI)** | `order_service/` | `8082` | `http://localhost:8082/swagger-ui.html` |
 | **4** | **Order-Incident Adapter (+ Swagger UI)** | `order_incident_adapter_service/` | `8083` | `http://localhost:8083/swagger-ui.html` |
 | **4** | **Command Center Service (+ Swagger UI)** | `command_center_service/` | `8084` | `http://localhost:8084/swagger-ui.html`<br>`http://localhost:8084/actuator/health` |
+| **4** | **Responder Service (+ Swagger UI)** | `responder_service/` | `8086` | `http://localhost:8086/swagger-ui.html` |
 | **4** | **API Gateway** | `api-gateway/` | `8080` | `http://localhost:8080` |
 | **5** | **Command Center Web App** | `command_center_web_app/` | `5173` | `http://localhost:5173` |
 | **5** | **Responder Web App** | `responder_web_app/` | `5174` | `http://localhost:5174` |
@@ -40,29 +41,35 @@ All platform components are orchestrated in dependency order by [start-all.sh](f
 │ • responder_web    │                                       │ JWKS Public Keys
 │   _app (:5174)     │                                       ▼
 └─────────┬──────────┘                            ┌──────────────────────┐
-          │ REST + Bearer JWT & Socket.IO         │ api-gateway (:8080)  │
+          │ REST + Bearer JWT & Socket.IO / SSE   │ api-gateway (:8080)  │
           └─────────────────────────────────────> │ • OAuth2 JWT Auth    │
                                                   │ • Role RBAC Filter   │
                                                   │ • Eureka LB Routing  │
-                                                  └───┬──────────────┬───┘
-                                                      │              │
-                        /api/v1/order* & /responders* │              │ /api/v1/dispatch/**
-                                                      ▼              ▼
-┌────────────────────┐  orders.placed   ┌────────────────────────────────┐
-│ order_service      │ ───────────────> │ order_incident_adapter_service │
-│ (Port 8082)        │                  │ (Port 8083)                    │
-│ • Menu & Orders    │                  │ • Covert Menu Decoder          │
-│ • Responder API    │                  │ • Duress Code Verification     │
-└─────────▲──────────┘                  └──────────────┬─────────────────┘
-          │                                            │ incidents.decoded
-          │ dispatches.assigned                        ▼
-          │ (consumes)                  ┌────────────────────────────────┐
-          └──────────────────────────── │ command_center_service         │
-            responders.presence-updated │ (Port 8084)                    │
-            dispatches.status-changed   │ • Triage & Haversine Matching  │
-            (produces) ───────────────> │ • Incident & Responder States  │
-                                        └────────────────────────────────┘
+                                                  └──┬────────┬───────┬──┘
+                    /api/v1/order*, /api/v1/menu*    │        │       │    /api/v1/responders/**
+              ┌──────────────────────────────────────┘        │       └──────────────────────────┐
+              ▼                                               ▼ /api/v1/dispatch/**              ▼
+┌───────────────────────────┐   ┌───────────────────────────────┐   ┌──────────────────────────────┐
+│ order_service (:8082)     │   │ command_center_service (:8084)│   │ responder_service (:8086)    │
+│ • Menu & covert orders    │   │ • Triage & Haversine matching │   │ • Dispatch inbox & live SSE  │
+│ • Pizza tracker           │   │ • Incident & responder state  │   │ • Presence & status relay    │
+└─────────────┬─────────────┘   └───────────────▲───────────────┘   └──────────────────────────────┘
+              │ orders.placed                   │ incidents.decoded
+              ▼                                 │
+┌───────────────────────────────────────────────┴───────────────┐
+│ order_incident_adapter_service (:8083) • Covert menu decoder  │
+└───────────────────────────────────────────────────────────────┘
 ```
+
+Every service talks to the others only through Kafka:
+
+| Topic | Produced by | Consumed by |
+| :--- | :--- | :--- |
+| `orders.placed` | `order_service` | `order_incident_adapter_service` |
+| `incidents.decoded` | `order_incident_adapter_service` | `command_center_service` |
+| `responders.presence-updated` | `responder_service` | `command_center_service` |
+| `dispatches.assigned` | `command_center_service` | `responder_service` (dispatch inbox), `order_service` (pizza tracker) |
+| `dispatches.status-changed` | `responder_service` | `command_center_service`, `order_service` (pizza tracker) |
 
 ---
 
@@ -78,7 +85,7 @@ Defined in [infra/docker-compose.yml](file:///Users/admin/Developer/projects/Piz
   3. `incidents.decoded` (key: `userId` / `victimId`) — Decoded emergency incident events (`INCIDENT_DECODED`).
   4. `incidents.decoded.dlq` (key: `userId`) — Dead-letter topic for command center processing failures.
   5. `responders.presence-updated` (key: `responderId`, `cleanup.policy=compact`) — Latest responder duty status (`AVAILABLE`, `OFF_DUTY`) and GPS coordinates.
-  6. `dispatches.assigned` (key: `incidentId`) — Responder dispatch assignments from Command Center to `order_service`.
+  6. `dispatches.assigned` (key: `incidentId`) — Responder dispatch assignments from Command Center to `responder_service` (also read by `order_service` for the pizza tracker).
   7. `dispatches.status-changed` (key: `incidentId`) — Responder status progression (`ACCEPTED`, `DECLINED`, `EN_ROUTE`, `ON_SCENE`, `RESOLVED`).
 
 ### 4.2 Kafka UI
@@ -110,7 +117,7 @@ All backend services target **Java 17**, **Spring Boot 3.4.3**, and **Spring Clo
 
 ### 5.1 Eureka Service Discovery (`eureka-server/`)
 - **Port & Dashboard:** **`8761`** (`http://localhost:8761`)
-- **Role:** Netflix Eureka service registry. `api-gateway`, `order_service`, `order_incident_adapter_service`, and `command_center_service` register with Eureka on startup for dynamic service discovery.
+- **Role:** Netflix Eureka service registry. `api-gateway`, `order_service`, `order_incident_adapter_service`, `command_center_service`, and `responder_service` register with Eureka on startup for dynamic service discovery.
 
 ### 5.2 API Gateway (`api-gateway/`)
 - **Port & Entry URL:** **`8080`** (`http://localhost:8080`)
@@ -118,7 +125,7 @@ All backend services target **Java 17**, **Spring Boot 3.4.3**, and **Spring Clo
 - **Routing & Role-Based Access Control (RBAC):**
   - `GET /api/v1/menu`, `/api/v1/menu/**` → `order_service` (`:8082`) — Public (`permitAll`)
   - `/api/v1/order`, `/api/v1/order/**`, `/api/v1/orders`, `/api/v1/order-status` → `order_service` (`:8082`) — Requires `ROLE_CUSTOMER` *(planned; currently open until `order_app` sends Keycloak tokens)*
-  - `/api/v1/responders/**` → `order_service` (`:8082`) — Requires `ROLE_RESPONDER` **(enforced)**
+  - `/api/v1/responders/**` → `responder_service` (`:8086`) — Requires `ROLE_RESPONDER` **(enforced)**
   - `/api/v1/dispatch/**` → `command_center_service` (`:8084`) — Requires `ROLE_DISPATCHER` *(planned; currently open until `command_center_web_app` sends Keycloak tokens)*
 - **Verified identity headers (`JwtIdentityHeaderFilter`):** for authenticated requests the gateway strips any client-supplied `X-User-*` / `X-Responder-Callsign` headers and sets them from the Keycloak token (`X-User-Id` = Keycloak username, e.g. `responder1`; `X-Responder-Callsign` = `unit_callsign`).
 
@@ -130,12 +137,9 @@ All backend services target **Java 17**, **Spring Boot 3.4.3**, and **Spring Clo
      - Enforces `Idempotency-Key` SHA-256 request hashing and strict customer ownership (`404` on mismatch).
      - Publishes `ORDER_PLACED`, `ORDER_MODIFIED`, and `ORDER_CANCEL_REQUESTED` to `orders.placed` (keyed by `userId`).
      - Always answers `200 "Order Cancelled Successfully"` on cancel requests so an abuser watching the screen cannot tell a safe PIN from the duress code (`9999`).
-  3. **Responder Edge & Covert Status Synchronization (`/api/v1/responders/**`):**
-     - Publishes responder duty status and GPS updates to `responders.presence-updated`.
-     - Consumes `dispatches.assigned` (advancing customer pizza status to `PREPARING_IN_KITCHEN`).
-     - Handles responder dispatch `accept` (`IN_THE_OVEN`), `decline`, and status updates (`EN_ROUTE` / `ON_SCENE` → `OUT_FOR_DELIVERY`; `RESOLVED` → `DELIVERED`), publishing to `dispatches.status-changed`.
-     - A responder can only act on **their own** dispatches, and status only moves **forward** (`DISPATCHED → ACCEPTED → EN_ROUTE → ON_SCENE → RESOLVED`, may skip ahead; `DECLINED` only before en route). Invalid moves return `409`; unknown dispatches `404`. Status changes wait for Kafka's acknowledgement (`503` if Kafka is unavailable) so the app never shows a step the command center didn't receive.
-     - **Live dispatch stream (`GET /api/v1/responders/stream`, Server-Sent Events):** sends `snapshot` on connect, then `dispatch:assigned`, `dispatch:updated` (new information or status) and `dispatch:revoked` (reassigned to another unit) the moment they happen; keep-alive every 10 s.
+  3. **Covert Pizza Tracker Synchronization (`CovertOrderTracker`):**
+     - Consumes `dispatches.assigned` and `dispatches.status-changed` (group `order-service-tracker-group`) and moves the caller's pizza status with the responder: new responder → `PREPARING_IN_KITCHEN`, `ACCEPTED` → `IN_THE_OVEN`, `EN_ROUTE` / `ON_SCENE` → `OUT_FOR_DELIVERY`, `RESOLVED` → `DELIVERED`.
+     - A republished assignment for the same responder (e.g. the caller's follow-up order) leaves the tracker where it is; after a `DECLINED`, the next assignment sends it back to the kitchen.
 
 ### 5.4 Order-Incident Adapter Service (`order_incident_adapter_service/`)
 - **Port & Swagger UI:** **`8083`** (`http://localhost:8083/swagger-ui.html`, OpenAPI JSON: `http://localhost:8083/v3/api-docs`)
@@ -159,6 +163,15 @@ All backend services target **Java 17**, **Spring Boot 3.4.3**, and **Spring Clo
   3. **Dispatcher REST API (`/api/v1/dispatch/**`):**
      - Serves `/api/v1/dispatch/incidents`, `/api/v1/dispatch/incidents/{id}/assign`, `/api/v1/dispatch/incidents/{id}/triage`, `/api/v1/dispatch/responders`, and `/api/v1/dispatch/assignments` to `command_center_web_app`.
 - **Full Reference:** [command_center_service_implementation_plan.md](file:///Users/admin/Developer/projects/Pizza_Co_MonoRepo/command_center_service_implementation_plan.md)
+
+### 5.6 Responder Service (`responder_service/`)
+- **Port & Swagger UI:** **`8086`** (`http://localhost:8086/swagger-ui.html`, OpenAPI JSON: `http://localhost:8086/v3/api-docs`)
+- **Responsibilities (`/api/v1/responders/**`, `ROLE_RESPONDER` enforced by `api-gateway`):**
+  1. **Duty Presence:** Publishes responder duty status and GPS updates to `responders.presence-updated` (key `responderId`).
+  2. **Dispatch Inbox:** Consumes `dispatches.assigned` (group `responder-service-dispatch-group`) into each responder's inbox. A responder can only act on **their own** dispatches, and status only moves **forward** (`DISPATCHED → ACCEPTED → EN_ROUTE → ON_SCENE → RESOLVED`, may skip ahead; `DECLINED` only before en route). Invalid moves return `409`; unknown dispatches `404`.
+  3. **Status Relay:** `accept`, `decline`, and status updates are published to `dispatches.status-changed` and wait for Kafka's acknowledgement (`503` if Kafka is unavailable), so the app never shows a step the command center didn't receive.
+  4. **Live dispatch stream (`GET /api/v1/responders/stream`, Server-Sent Events):** sends `snapshot` on connect, then `dispatch:assigned`, `dispatch:updated` (new information or status) and `dispatch:revoked` (reassigned to another unit) the moment they happen; keep-alive every 10 s.
+- **Full Reference:** [responder_service_implementation_plan.md](responder_service_implementation_plan.md)
 
 ---
 
@@ -187,7 +200,7 @@ All backend services target **Java 17**, **Spring Boot 3.4.3**, and **Spring Clo
 # Start the entire platform (Docker infra, Keycloak users, Eureka, Spring Boot services, and Frontends)
 ./start-all.sh
 
-# View live status and URLs for all 13 components
+# View live status and URLs for all 14 components
 ./start-all.sh status
 
 # Restart the entire stack

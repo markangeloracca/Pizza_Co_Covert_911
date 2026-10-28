@@ -18,13 +18,10 @@ import com.pizzaco.orderservice.model.OrderDtos.OrderItemRequest;
 import com.pizzaco.orderservice.model.OrderDtos.OrderReceiptResponse;
 import com.pizzaco.orderservice.model.OrderDtos.OrderStatusResponse;
 import com.pizzaco.orderservice.model.OrderPlacedEvent;
-import com.pizzaco.orderservice.model.ResponderModels.DispatchAssignedEvent;
-import com.pizzaco.orderservice.model.ResponderModels.DispatchDecisionRequest;
-import com.pizzaco.orderservice.model.ResponderModels.DispatchStatusUpdateRequest;
+import com.pizzaco.orderservice.model.DispatchEvents.DispatchAssignedEvent;
+import com.pizzaco.orderservice.model.DispatchEvents.DispatchStatusChangedEvent;
 import com.pizzaco.orderservice.service.OrderService.IdempotencyConflictException;
-import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.NoSuchElementException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,14 +31,14 @@ class OrderServiceTest {
 
     private OrderKafkaProducer kafkaProducer;
     private OrderService orderService;
-    private ResponderDispatchService responderDispatchService;
+    private CovertOrderTracker covertOrderTracker;
     private MenuService menuService;
 
     @BeforeEach
     void setUp() {
         kafkaProducer = mock(OrderKafkaProducer.class);
         orderService = new OrderService(kafkaProducer);
-        responderDispatchService = new ResponderDispatchService(kafkaProducer, orderService);
+        covertOrderTracker = new CovertOrderTracker(orderService);
         menuService = new MenuService();
     }
 
@@ -128,29 +125,55 @@ class OrderServiceTest {
             customer, null, sampleOrderRequest("VEGGIE_DELIGHT", "LARGE", "STUFFED")
         );
 
+        String orderId = receipt.orderId();
+
         // 1. Command center assigns responder -> customer sees PREPARING_IN_KITCHEN
-        DispatchAssignedEvent assigned = new DispatchAssignedEvent(
-            "evt-assign-1", "dispatches.assigned", Instant.now(),
-            "inc-001", receipt.orderId(), "responder1",
-            "PRIORITY_1_CRITICAL_IMMEDIATE", "UNLAWFUL_CONFINEMENT_OR_STALKING",
-            "SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER", List.of("SILENT_APPROACH_NO_SIRENS"),
-            Map.of(), Map.of()
-        );
-        responderDispatchService.recordAssignedDispatch(assigned);
-        OrderStatusResponse afterAssign = orderService.getOrderStatus("customer1", receipt.orderId());
+        covertOrderTracker.onDispatchAssigned(new DispatchAssignedEvent("evt-assign-1", "inc-001", orderId, "responder1"));
+        OrderStatusResponse afterAssign = orderService.getOrderStatus("customer1", orderId);
         assertThat(afterAssign.status()).isEqualTo("PREPARING_IN_KITCHEN");
 
         // 2. Responder accepts -> customer sees IN_THE_OVEN
-        responderDispatchService.acceptDispatch("responder1", "inc-001", new DispatchDecisionRequest(null, 51.05, -114.08));
-        assertThat(orderService.getOrderStatus("customer1", receipt.orderId()).status()).isEqualTo("IN_THE_OVEN");
+        covertOrderTracker.onDispatchStatusChanged(statusChanged("evt-2", orderId, "responder1", "ACCEPTED"));
+        assertThat(orderService.getOrderStatus("customer1", orderId).status()).isEqualTo("IN_THE_OVEN");
 
         // 3. Responder en route -> customer sees OUT_FOR_DELIVERY
-        responderDispatchService.updateDispatchStatus("responder1", "inc-001", new DispatchStatusUpdateRequest("EN_ROUTE", 51.05, -114.08));
-        assertThat(orderService.getOrderStatus("customer1", receipt.orderId()).status()).isEqualTo("OUT_FOR_DELIVERY");
+        covertOrderTracker.onDispatchStatusChanged(statusChanged("evt-3", orderId, "responder1", "EN_ROUTE"));
+        assertThat(orderService.getOrderStatus("customer1", orderId).status()).isEqualTo("OUT_FOR_DELIVERY");
 
         // 4. Responder resolves -> customer sees DELIVERED
-        responderDispatchService.updateDispatchStatus("responder1", "inc-001", new DispatchStatusUpdateRequest("RESOLVED", 51.05, -114.08));
-        assertThat(orderService.getOrderStatus("customer1", receipt.orderId()).status()).isEqualTo("DELIVERED");
+        covertOrderTracker.onDispatchStatusChanged(statusChanged("evt-4", orderId, "responder1", "RESOLVED"));
+        assertThat(orderService.getOrderStatus("customer1", orderId).status()).isEqualTo("DELIVERED");
+    }
+
+    @Test
+    void covertPizzaStatusOnlyGoesBackToTheKitchenWhenANewResponderTakesTheOrder() {
+        AuthenticatedCustomerContext customer = sampleCustomer("customer1");
+        String orderId = orderService.placeOrder(
+            customer, null, sampleOrderRequest("CHEESE_CLASSIC", "MEDIUM", "THIN")
+        ).orderId();
+
+        covertOrderTracker.onDispatchAssigned(new DispatchAssignedEvent("evt-1", "inc-002", orderId, "responder1"));
+        covertOrderTracker.onDispatchStatusChanged(statusChanged("evt-2", orderId, "responder1", "ACCEPTED"));
+
+        // Command center republishes the assignment with new details (caller's follow-up order): no change
+        covertOrderTracker.onDispatchAssigned(new DispatchAssignedEvent("evt-3", "inc-002", orderId, "responder1"));
+        assertThat(orderService.getOrderStatus("customer1", orderId).status()).isEqualTo("IN_THE_OVEN");
+
+        // Responder declines (no tracker change), then the next responder is dispatched -> back in the kitchen
+        covertOrderTracker.onDispatchStatusChanged(statusChanged("evt-4", orderId, "responder1", "DECLINED"));
+        assertThat(orderService.getOrderStatus("customer1", orderId).status()).isEqualTo("IN_THE_OVEN");
+        covertOrderTracker.onDispatchAssigned(new DispatchAssignedEvent("evt-5", "inc-002", orderId, "responder2"));
+        assertThat(orderService.getOrderStatus("customer1", orderId).status()).isEqualTo("PREPARING_IN_KITCHEN");
+
+        // Even the same responder taking it again after declining counts as a new dispatch
+        covertOrderTracker.onDispatchStatusChanged(statusChanged("evt-6", orderId, "responder2", "ACCEPTED"));
+        covertOrderTracker.onDispatchStatusChanged(statusChanged("evt-7", orderId, "responder2", "DECLINED"));
+        covertOrderTracker.onDispatchAssigned(new DispatchAssignedEvent("evt-8", "inc-002", orderId, "responder2"));
+        assertThat(orderService.getOrderStatus("customer1", orderId).status()).isEqualTo("PREPARING_IN_KITCHEN");
+    }
+
+    private DispatchStatusChangedEvent statusChanged(String eventId, String orderId, String responderId, String status) {
+        return new DispatchStatusChangedEvent(eventId, "inc-001", orderId, responderId, status);
     }
 
     private AuthenticatedCustomerContext sampleCustomer(String userId) {

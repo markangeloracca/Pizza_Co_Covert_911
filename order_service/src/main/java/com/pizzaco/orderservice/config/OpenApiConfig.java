@@ -17,10 +17,9 @@ public class OpenApiConfig {
         final String securitySchemeName = "bearerAuth";
         return new OpenAPI()
             .info(new Info()
-                .title("Pizza Co. Order & Responder Edge API (order_service)")
+                .title("Pizza Co. Order API (order_service)")
                 .version("1.0.0")
-                .description("REST API for Pizza Co. menu catalog, customer orders, order tracking, "
-                    + "and responder presence & dispatch status updates.")
+                .description("REST API for Pizza Co. menu catalog, customer orders, and order tracking.")
                 .contact(new Contact()
                     .name("Pizza Co. Platform Engineering")
                     .email("support@pizzaco.local")))

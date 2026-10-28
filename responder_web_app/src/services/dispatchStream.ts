@@ -1,4 +1,4 @@
-// Live dispatch alerts: Server-Sent Events from order_service, read with fetch so the Keycloak token can be sent
+// Live dispatch alerts: Server-Sent Events from responder_service, read with fetch so the Keycloak token can be sent
 import type { Dispatch, StreamState } from '@/types'
 import { AuthError } from './auth'
 import { authorizedFetch } from './api'

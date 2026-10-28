@@ -2,7 +2,7 @@
 
 This document defines the complete technical implementation plan for **`responder_web_app`** (`:5174`), the mobile-first field portal used by responders in the **Pizza Co. Covert Emergency Dispatch System**.
 
-A responder signs in with Keycloak, goes on duty, is **alerted the moment the command center dispatches them**, sees everything they need about the incident (hazards, person in need, live map and driving route), and **reports their progress back to the command center** in one tap. The mapping implementation (**MapLibre GL v6**) and visual language are aligned with [`command_center_web_app`](command_center_web_app_implementation_plan.md), and the app integrates with the responder edge of `order_service` (`:8082`) through `api-gateway` (`:8080`) and **Keycloak** (`:8081`) — see [`responder_service_implementation_plan.md`](responder_service_implementation_plan.md).
+A responder signs in with Keycloak, goes on duty, is **alerted the moment the command center dispatches them**, sees everything they need about the incident (hazards, person in need, live map and driving route), and **reports their progress back to the command center** in one tap. The mapping implementation (**MapLibre GL v6**) and visual language are aligned with [`command_center_web_app`](command_center_web_app_implementation_plan.md), and the app integrates with `responder_service` (`:8086`) through `api-gateway` (`:8080`) and **Keycloak** (`:8081`) — see [`responder_service_implementation_plan.md`](responder_service_implementation_plan.md).
 
 | # | User Story | What the Responder Experiences |
 | :-: | :--- | :--- |
@@ -44,7 +44,7 @@ flowchart LR
         GW["api-gateway (:8080)\nROLE_RESPONDER + identity headers"]
     end
 
-    subgraph Backend["order_service (:8082) — Responder Edge"]
+    subgraph Backend["responder_service (:8086)"]
         REST["ResponderController\n/api/v1/responders/*"]
         HUB["ResponderNotificationHub\n(Server-Sent Events)"]
     end
@@ -132,7 +132,7 @@ responder_web_app/
 │   │   ├── routing.ts                     # OSRM driving route client
 │   │   └── index.ts
 │   ├── types/
-│   │   └── index.ts                       # Types matching order_service's ResponderDispatchView
+│   │   └── index.ts                       # Types matching responder_service's ResponderDispatchView
 │   ├── App.tsx                            # LoginPage or ResponderDashboard
 │   ├── index.css                          # Tailwind v4 entry
 │   └── main.tsx
@@ -147,7 +147,7 @@ responder_web_app/
 
 ## 5. Domain Data Models (`src/types/index.ts`)
 
-The `Dispatch` type maps 1-to-1 with `ResponderDispatchView` in `order_service` (the command center's `DispatchAssignedEvent` plus `status`, `statusHistory`, `receivedAt`, `updatedAt`):
+The `Dispatch` type maps 1-to-1 with `ResponderDispatchView` in `responder_service` (the command center's `DispatchAssignedEvent` plus `status`, `statusHistory`, `receivedAt`, `updatedAt`):
 
 ```typescript
 /** Signed-in responder, from their Keycloak token. */
@@ -440,7 +440,7 @@ npm run dev            # http://localhost:5174  (needs Keycloak :8081 + backend;
 | Symptom | Fix |
 | :--- | :--- |
 | No alarm sound | Browsers block sound until a click — sign in or tap *Go on duty* first; check the device isn't muted. |
-| Badge shows *Reconnecting* | `api-gateway` or `order_service` is restarting; the app retries and polls every 10 s meanwhile. |
+| Badge shows *Reconnecting* | `api-gateway` or `responder_service` is restarting; the app retries and polls every 10 s meanwhile. |
 | *"Incorrect username or password"* with the right password | Keycloak realm not provisioned — run `infra/keycloak/provision-keycloak-users.sh`. |
 | Command center shows a unit assigned but the portal is empty | The command-center dashboard is showing its built-in demo data (top right: *Calgary Tactical Seed*) or loaded before the backend was up — reload it. |
 | Location stuck or *"No GPS fix yet"* although permission is allowed | The computer has no GPS / the browser has no location service (common on Linux desktops). Choose **Pick on map** and tap where you are; phones with GPS work automatically. |

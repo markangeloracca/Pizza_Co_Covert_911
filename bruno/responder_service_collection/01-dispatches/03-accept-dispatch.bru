@@ -1,0 +1,85 @@
+meta {
+  name: 03 - Accept Dispatch Assignment (POST /api/v1/responders/dispatches/{dispatchId}/accept)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{gatewayUrl}}/api/v1/responders/dispatches/{{dispatchId}}/accept
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+  X-User-Id: {{responder1Username}}
+}
+
+body:json {
+  {
+    "reason": "Unit 101 accepting priority 1 dispatch, 2 minutes out",
+    "lat": 51.0520,
+    "lng": -114.0830
+  }
+}
+
+docs {
+  # Accept Dispatch Assignment (`POST /api/v1/responders/dispatches/{dispatchId}/accept`)
+  
+  Authenticated as `responder1` (`ROLE_RESPONDER`).
+  - Publishes `ACCEPTED` on `dispatches.status-changed`.
+  - Advances the customer's covert pizza tracker status to `IN_THE_OVEN`.
+  - Only possible while the dispatch is `DISPATCHED`; otherwise `409 Conflict`.
+  
+  **Before running:** run `02-get-assigned-dispatches` — it saves the responder's active dispatch as `{{dispatchId}}`. Unknown dispatches or another responder's dispatch return `404`.
+}
+
+example {
+  name: 200 OK - Dispatch Accepted by Responder1
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/responders/dispatches/77777777-7777-7777-7777-777777777777/accept
+    method: POST
+    mode: json
+    headers: {
+      Content-Type: application/json
+      Authorization: Bearer {{accessToken}}
+      X-User-Id: responder1
+    }
+    body:json: {
+      {
+        "orderId": "22222222-2222-2222-2222-222222222222",
+        "reason": "Unit 101 accepting priority 1 dispatch, 2 minutes out",
+        "lat": 51.0520,
+        "lng": -114.0830
+      }
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "eventId": "c1112222-3333-4444-5555-666677778888",
+          "eventType": "DISPATCH_STATUS_CHANGED",
+          "occurredAt": "2026-10-27T01:31:10Z",
+          "incidentId": "77777777-7777-7777-7777-777777777777",
+          "orderId": "22222222-2222-2222-2222-222222222222",
+          "responderId": "responder1",
+          "status": "ACCEPTED",
+          "reason": "Unit 101 accepting priority 1 dispatch, 2 minutes out",
+          "lat": 51.052,
+          "lng": -114.083
+        }
+      '''
+    }
+  }
+}

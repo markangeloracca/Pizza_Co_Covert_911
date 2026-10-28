@@ -7,7 +7,7 @@ const HEARTBEAT_MS = 15_000
 const MIN_MOVE_DEGREES = 0.0005
 
 /**
- * Tells the command center (via order_service) whether this responder is on duty and where they are:
+ * Tells the command center (via responder_service) whether this responder is on duty and where they are:
  * immediately on change, on meaningful movement, and every 15 s while on duty.
  */
 export function usePresence(onDuty: boolean | null, location: Coordinates | null) {
