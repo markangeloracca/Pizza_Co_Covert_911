@@ -30,6 +30,9 @@ docs {
   Authenticated as `responder1` (`ROLE_RESPONDER`).
   - Publishes `DECLINED` on `dispatches.status-changed`.
   - Causes `command_center_service` to release `responder1`, record `responder1` in `declinedResponderIds`, and automatically dispatch the next nearest `AVAILABLE` responder.
+  - Only possible before the responder is `EN_ROUTE` (from `DISPATCHED` or `ACCEPTED`); otherwise `409 Conflict`.
+  
+  **Before running:** run `02-get-assigned-dispatches` — it saves the responder's active dispatch as `{{dispatchId}}`. Unknown dispatches or another responder's dispatch return `404`.
 }
 
 example {

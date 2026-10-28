@@ -29,8 +29,12 @@ docs {
   
   Advances the responder's operational state through:
   - `EN_ROUTE` (advances customer pizza order to `OUT_FOR_DELIVERY`)
-  - `ON_SCENE` (advances customer pizza order to `DELIVERED`)
-  - `RESOLVED` (closes the incident in `command_center_service` and returns the responder to `AVAILABLE`)
+  - `ON_SCENE` (customer pizza order stays `OUT_FOR_DELIVERY`)
+  - `RESOLVED` (advances customer pizza order to `DELIVERED`, closes the incident in `command_center_service` and returns the responder to `AVAILABLE`)
+  
+  Status only moves forward: accept first (`03-accept-dispatch`), then `EN_ROUTE` → `ON_SCENE` → `RESOLVED` (skipping ahead is allowed, going back is not). An invalid move returns `409 Conflict`, e.g. *"This dispatch is DISPATCHED and can't be marked EN_ROUTE."* Change `"status"` in the body to send the next step.
+  
+  **Before running:** run `02-get-assigned-dispatches` — it saves the responder's active dispatch as `{{dispatchId}}`. Unknown dispatches or another responder's dispatch return `404`.
 }
 
 example {

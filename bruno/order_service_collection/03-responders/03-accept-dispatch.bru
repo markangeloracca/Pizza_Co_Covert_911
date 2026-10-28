@@ -30,6 +30,9 @@ docs {
   Authenticated as `responder1` (`ROLE_RESPONDER`).
   - Publishes `ACCEPTED` on `dispatches.status-changed`.
   - Advances the customer's covert pizza tracker status to `IN_THE_OVEN`.
+  - Only possible while the dispatch is `DISPATCHED`; otherwise `409 Conflict`.
+  
+  **Before running:** run `02-get-assigned-dispatches` — it saves the responder's active dispatch as `{{dispatchId}}`. Unknown dispatches or another responder's dispatch return `404`.
 }
 
 example {
