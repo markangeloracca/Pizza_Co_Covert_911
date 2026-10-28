@@ -1,2 +1,3 @@
 // Route/view pages
-export {}
+export { LoginPage } from './LoginPage'
+export { ResponderDashboard } from './ResponderDashboard'

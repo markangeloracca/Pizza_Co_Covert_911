@@ -1,0 +1,85 @@
+// REST client for the responder APIs on order_service, via api-gateway
+import type { Coordinates, Dispatch, ResponderAction } from '@/types'
+import { AuthError, getAccessToken } from './auth'
+
+export const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
+
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** Authenticated fetch: adds the bearer token and retries once with a fresh token on 401. */
+export async function authorizedFetch(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
+  const token = await getAccessToken(retried)
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: { ...init.headers, Authorization: `Bearer ${token}` },
+  })
+  if (response.status === 401 && !retried) {
+    return authorizedFetch(path, init, true)
+  }
+  if (response.status === 401) {
+    throw new AuthError('Your session has ended. Please sign in again.')
+  }
+  return response
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let response: Response
+  try {
+    response = await authorizedFetch(path, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...init.headers },
+    })
+  } catch (error) {
+    if (error instanceof AuthError) throw error
+    throw new ApiError(0, 'No connection. Check your network and try again.')
+  }
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { message?: string } | null
+    throw new ApiError(response.status, body?.message ?? `Request failed (${response.status})`)
+  }
+  return (await response.json()) as T
+}
+
+const dispatchPath = (incidentId: string) => `/api/v1/responders/dispatches/${encodeURIComponent(incidentId)}`
+
+export function fetchDispatches(): Promise<Dispatch[]> {
+  return request('/api/v1/responders/dispatches')
+}
+
+export function updatePresence(onDuty: boolean, location: Coordinates | null): Promise<unknown> {
+  return request('/api/v1/responders/presence', {
+    method: 'POST',
+    body: JSON.stringify({
+      status: onDuty ? 'AVAILABLE' : 'OFF_DUTY',
+      lat: location?.latitude ?? null,
+      lng: location?.longitude ?? null,
+    }),
+  })
+}
+
+/** Reports the responder's decision or progress; the command center gets it via dispatches.status-changed. */
+export function reportStatus(
+  incidentId: string,
+  action: ResponderAction,
+  location: Coordinates | null,
+  reason?: string,
+): Promise<unknown> {
+  const position = { lat: location?.latitude ?? null, lng: location?.longitude ?? null }
+  if (action === 'ACCEPTED') {
+    return request(`${dispatchPath(incidentId)}/accept`, { method: 'POST', body: JSON.stringify(position) })
+  }
+  if (action === 'DECLINED') {
+    return request(`${dispatchPath(incidentId)}/decline`, { method: 'POST', body: JSON.stringify({ ...position, reason }) })
+  }
+  return request(`${dispatchPath(incidentId)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ ...position, status: action }),
+  })
+}

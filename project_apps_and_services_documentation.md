@@ -117,9 +117,10 @@ All backend services target **Java 17**, **Spring Boot 3.4.3**, and **Spring Clo
 - **Tech Stack:** Spring Cloud Gateway (Reactive WebFlux / Netty), Eureka Discovery Client, OAuth2 Resource Server (Keycloak JWT validation).
 - **Routing & Role-Based Access Control (RBAC):**
   - `GET /api/v1/menu`, `/api/v1/menu/**` → `order_service` (`:8082`) — Public (`permitAll`)
-  - `/api/v1/order`, `/api/v1/order/**`, `/api/v1/orders`, `/api/v1/order-status` → `order_service` (`:8082`) — Requires `ROLE_CUSTOMER`
-  - `/api/v1/responders/**` → `order_service` (`:8082`) — Requires `ROLE_RESPONDER`
-  - `/api/v1/dispatch/**` → `command_center_service` (`:8084`) — Requires `ROLE_DISPATCHER`
+  - `/api/v1/order`, `/api/v1/order/**`, `/api/v1/orders`, `/api/v1/order-status` → `order_service` (`:8082`) — Requires `ROLE_CUSTOMER` *(planned; currently open until `order_app` sends Keycloak tokens)*
+  - `/api/v1/responders/**` → `order_service` (`:8082`) — Requires `ROLE_RESPONDER` **(enforced)**
+  - `/api/v1/dispatch/**` → `command_center_service` (`:8084`) — Requires `ROLE_DISPATCHER` *(planned; currently open until `command_center_web_app` sends Keycloak tokens)*
+- **Verified identity headers (`JwtIdentityHeaderFilter`):** for authenticated requests the gateway strips any client-supplied `X-User-*` / `X-Responder-Callsign` headers and sets them from the Keycloak token (`X-User-Id` = Keycloak username, e.g. `responder1`; `X-Responder-Callsign` = `unit_callsign`).
 
 ### 5.3 Order Service (`order_service/`)
 - **Port & Swagger UI:** **`8082`** (`http://localhost:8082/swagger-ui.html`, OpenAPI JSON: `http://localhost:8082/v3/api-docs`)
@@ -133,6 +134,8 @@ All backend services target **Java 17**, **Spring Boot 3.4.3**, and **Spring Clo
      - Publishes responder duty status and GPS updates to `responders.presence-updated`.
      - Consumes `dispatches.assigned` (advancing customer pizza status to `PREPARING_IN_KITCHEN`).
      - Handles responder dispatch `accept` (`IN_THE_OVEN`), `decline`, and status updates (`EN_ROUTE` / `ON_SCENE` → `OUT_FOR_DELIVERY`; `RESOLVED` → `DELIVERED`), publishing to `dispatches.status-changed`.
+     - A responder can only act on **their own** dispatches, and status only moves **forward** (`DISPATCHED → ACCEPTED → EN_ROUTE → ON_SCENE → RESOLVED`, may skip ahead; `DECLINED` only before en route). Invalid moves return `409`; unknown dispatches `404`. Status changes wait for Kafka's acknowledgement (`503` if Kafka is unavailable) so the app never shows a step the command center didn't receive.
+     - **Live dispatch stream (`GET /api/v1/responders/stream`, Server-Sent Events):** sends `snapshot` on connect, then `dispatch:assigned`, `dispatch:updated` (new information or status) and `dispatch:revoked` (reassigned to another unit) the moment they happen; keep-alive every 10 s.
 
 ### 5.4 Order-Incident Adapter Service (`order_incident_adapter_service/`)
 - **Port & Swagger UI:** **`8083`** (`http://localhost:8083/swagger-ui.html`, OpenAPI JSON: `http://localhost:8083/v3/api-docs`)
@@ -173,8 +176,8 @@ All backend services target **Java 17**, **Spring Boot 3.4.3**, and **Spring Clo
 
 ### 6.3 Responder Web App (`responder_web_app/`)
 - **Port & URL:** **`5174`** (`http://localhost:5174`)
-- **Tech Stack:** React `19`, Vite `6`, Tailwind CSS `v4`, TypeScript, **Socket.IO Client (`socket.io-client`)**.
-- **Role:** Field responder application (`ROLE_RESPONDER`: `responder1` .. `responder5`). Allows responders to toggle duty status (`AVAILABLE` / `OFF_DUTY`), broadcast GPS coordinates, receive real-time dispatch requests via Socket.IO (`dispatch:assigned`), accept or decline assignments, and report scene status transitions (`EN_ROUTE`, `ON_SCENE`, `RESOLVED`).
+- **Tech Stack:** React `19`, Vite `6`, Tailwind CSS `v4`, TypeScript, Server-Sent Events (live dispatch stream via `api-gateway`).
+- **Role:** Field responder application (`ROLE_RESPONDER`: `responder1` .. `responder5`). Responders sign in with Keycloak (client `responder-app`), toggle duty status (`AVAILABLE` / `OFF_DUTY`) and broadcast GPS, are **alerted in real time** (alarm tone, vibration, system notification, flashing tab) when dispatched, see the decoded incident (priority, category, suspect status, tactical flags, location with distance and directions, person in need, emergency contact), accept or decline with a reason, and report `EN_ROUTE` → `ON_SCENE` → `RESOLVED` on a TRIAGED → RESOLVED status tracker. Details: [responder_web_app/README.md](responder_web_app/README.md).
 
 ---
 

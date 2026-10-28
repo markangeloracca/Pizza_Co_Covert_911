@@ -64,4 +64,33 @@ public final class ResponderModels {
         Double lat,
         Double lng
     ) {}
+
+    /** One step of a dispatch's lifecycle as seen by the responder. */
+    public record StatusChange(
+        String status,
+        Instant at
+    ) {}
+
+    /**
+     * A dispatch in the responder's inbox: everything from {@link DispatchAssignedEvent} plus its current
+     * lifecycle status and history. {@code incidentId} doubles as the dispatch id in responder URLs.
+     */
+    public record ResponderDispatchView(
+        String eventId,
+        String eventType,
+        Instant occurredAt,
+        String incidentId,
+        String orderId,
+        String responderId,
+        String priorityLevel,
+        String incidentCategory,
+        String suspectStatus,
+        List<String> tacticalFlags,
+        Map<String, Object> location,
+        Map<String, Object> subject,
+        String status,
+        List<StatusChange> statusHistory,
+        Instant receivedAt,
+        Instant updatedAt
+    ) {}
 }

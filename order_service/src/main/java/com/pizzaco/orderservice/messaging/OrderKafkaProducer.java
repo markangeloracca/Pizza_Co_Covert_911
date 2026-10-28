@@ -1,5 +1,8 @@
 package com.pizzaco.orderservice.messaging;
 
+import java.util.concurrent.TimeUnit;
+
+
 import com.pizzaco.orderservice.model.OrderPlacedEvent;
 import com.pizzaco.orderservice.model.ResponderModels.DispatchStatusChangedEvent;
 import com.pizzaco.orderservice.model.ResponderModels.ResponderPresenceEvent;
@@ -47,13 +50,28 @@ public class OrderKafkaProducer implements
     public void publishResponderPresence(ResponderPresenceEvent event) {
         log.info("Publishing responder presence eventId={} responderId={} status={}",
             event.eventId(), event.responderId(), event.status());
-        kafkaTemplate.send(respondersPresenceTopic, event.responderId(), event);
+        sendAndConfirm(respondersPresenceTopic, event.responderId(), event);
     }
 
     @Override
     public void publishDispatchStatusChanged(DispatchStatusChangedEvent event) {
         log.info("Publishing dispatch status change eventId={} incidentId={} status={}",
             event.eventId(), event.incidentId(), event.status());
-        kafkaTemplate.send(dispatchesStatusChangedTopic, event.incidentId(), event);
+        sendAndConfirm(dispatchesStatusChangedTopic, event.incidentId(), event);
+    }
+
+    /**
+     * Waits for the broker's acknowledgement so the responder app only shows a step as done once the
+     * command center can actually receive it.
+     */
+    private void sendAndConfirm(String topic, String key, Object event) {
+        try {
+            kafkaTemplate.send(topic, key, event).get(10, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new EventRelayException("Interrupted while publishing to " + topic, e);
+        } catch (Exception e) {
+            throw new EventRelayException("Failed to publish to " + topic, e);
+        }
     }
 }

@@ -2,14 +2,24 @@
 set -euo pipefail
 
 CONTAINER="${KEYCLOAK_CONTAINER:-pizza-co-keycloak}"
-KC_INTERNAL_URL="http://localhost:8080"
+KC_INTERNAL_URL="${KC_INTERNAL_URL:-http://localhost:8080}"
 KC_ADMIN_USER="${KEYCLOAK_ADMIN:-admin}"
 KC_ADMIN_PASS="${KEYCLOAK_ADMIN_PASSWORD:-admin}"
 REALM="pizza-co"
 KCADM="/opt/keycloak/bin/kcadm.sh"
 
-echo "==> Waiting for Keycloak container '${CONTAINER}' to accept admin credentials..."
-until docker exec "${CONTAINER}" "${KCADM}" config credentials \
+# Runs kcadm inside the Docker container, or against a local Keycloak install when KEYCLOAK_HOME is set
+# (e.g. KEYCLOAK_HOME=~/keycloak-26.0.7 KC_INTERNAL_URL=http://localhost:8081 ./provision-keycloak-users.sh).
+kcadm() {
+  if [[ -n "${KEYCLOAK_HOME:-}" ]]; then
+    "${KEYCLOAK_HOME}/bin/kcadm.sh" "$@"
+  else
+    docker exec "${CONTAINER}" "${KCADM}" "$@"
+  fi
+}
+
+echo "==> Waiting for Keycloak to accept admin credentials..."
+until kcadm config credentials \
   --server "${KC_INTERNAL_URL}" \
   --realm master \
   --user "${KC_ADMIN_USER}" \
@@ -17,11 +27,11 @@ until docker exec "${CONTAINER}" "${KCADM}" config credentials \
   sleep 3
 done
 
-if docker exec "${CONTAINER}" "${KCADM}" get "realms/${REALM}" > /dev/null 2>&1; then
+if kcadm get "realms/${REALM}" > /dev/null 2>&1; then
   echo "==> Realm '${REALM}' already exists."
 else
   echo "==> Creating realm '${REALM}'..."
-  docker exec "${CONTAINER}" "${KCADM}" create realms \
+  kcadm create realms \
     -s realm="${REALM}" \
     -s enabled=true \
     -s registrationAllowed=false \
@@ -32,14 +42,14 @@ else
     -s ssoSessionMaxLifespan=36000
 fi
 
-docker exec "${CONTAINER}" "${KCADM}" update "realms/${REALM}/users/profile" \
+kcadm update "realms/${REALM}/users/profile" \
   -s 'unmanagedAttributePolicy=ENABLED' > /dev/null 2>&1 || true
 
 create_role() {
   local role_name="$1"
   local role_desc="$2"
-  if ! docker exec "${CONTAINER}" "${KCADM}" get "realms/${REALM}/roles/${role_name}" > /dev/null 2>&1; then
-    docker exec "${CONTAINER}" "${KCADM}" create "realms/${REALM}/roles" \
+  if ! kcadm get "realms/${REALM}/roles/${role_name}" > /dev/null 2>&1; then
+    kcadm create "realms/${REALM}/roles" \
       -s name="${role_name}" \
       -s description="${role_desc}"
   fi
@@ -55,7 +65,7 @@ add_attr_mapper() {
   local user_attr="$3"
   local claim_name="$4"
 
-  docker exec "${CONTAINER}" "${KCADM}" create "clients/${client_uuid}/protocol-mappers/models" -r "${REALM}" \
+  kcadm create "clients/${client_uuid}/protocol-mappers/models" -r "${REALM}" \
     -s name="${mapper_name}" \
     -s protocol="openid-connect" \
     -s protocolMapper="oidc-usermodel-attribute-mapper" \
@@ -71,10 +81,10 @@ create_public_client() {
   local client_id="$1"
   local client_name="$2"
   local existing_id
-  existing_id=$(docker exec "${CONTAINER}" "${KCADM}" get clients -r "${REALM}" -q "clientId=${client_id}" --fields id --format csv --noquotes | tr -d '\r')
+  existing_id=$(kcadm get clients -r "${REALM}" -q "clientId=${client_id}" --fields id --format csv --noquotes | tr -d '\r')
 
   if [[ -z "${existing_id}" ]]; then
-    existing_id=$(docker exec "${CONTAINER}" "${KCADM}" create clients -r "${REALM}" -i \
+    existing_id=$(kcadm create clients -r "${REALM}" -i \
       -s clientId="${client_id}" \
       -s name="${client_name}" \
       -s enabled=true \
@@ -108,10 +118,10 @@ provision_user() {
   shift 6
 
   local user_id
-  user_id=$(docker exec "${CONTAINER}" "${KCADM}" get users -r "${REALM}" -q "username=${username}" --fields id --format csv --noquotes | tr -d '\r')
+  user_id=$(kcadm get users -r "${REALM}" -q "username=${username}" --fields id --format csv --noquotes | tr -d '\r')
 
   if [[ -z "${user_id}" ]]; then
-    docker exec "${CONTAINER}" "${KCADM}" create users -r "${REALM}" \
+    kcadm create users -r "${REALM}" \
       -s username="${username}" \
       -s firstName="${first_name}" \
       -s lastName="${last_name}" \
@@ -120,7 +130,7 @@ provision_user() {
       -s enabled=true \
       "$@" > /dev/null
   else
-    docker exec "${CONTAINER}" "${KCADM}" update "users/${user_id}" -r "${REALM}" \
+    kcadm update "users/${user_id}" -r "${REALM}" \
       -s firstName="${first_name}" \
       -s lastName="${last_name}" \
       -s email="${email}" \
@@ -129,11 +139,11 @@ provision_user() {
       "$@" > /dev/null
   fi
 
-  docker exec "${CONTAINER}" "${KCADM}" set-password -r "${REALM}" \
+  kcadm set-password -r "${REALM}" \
     --username "${username}" \
     --new-password "${password}" > /dev/null
 
-  docker exec "${CONTAINER}" "${KCADM}" add-roles -r "${REALM}" \
+  kcadm add-roles -r "${REALM}" \
     --uusername "${username}" \
     --rolename "${role_name}" > /dev/null 2>&1 || true
 }

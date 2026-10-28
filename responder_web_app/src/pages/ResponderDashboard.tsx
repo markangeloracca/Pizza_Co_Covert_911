@@ -1,0 +1,191 @@
+import { useCallback, useEffect, useState } from 'react'
+import { BellRing, LogOut, X } from 'lucide-react'
+import { ConnectionBadge, DispatchCard, DispatchHistory, DutyPanel } from '@/components'
+import { unlockAlerts, useAlert, useDispatchFeed, useLocation, usePresence } from '@/hooks'
+import { ApiError, fetchDispatches, logout, reportStatus, updatePresence } from '@/services'
+import type { Dispatch, ResponderAction, ResponderSession } from '@/types'
+
+const DUTY_KEY = 'pizzaco.responder.onDuty'
+const LOCATION_KEY = 'pizzaco.responder.locationSource'
+
+function readStored(key: string): string | null {
+  try {
+    return sessionStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function store(key: string, value: string) {
+  try {
+    sessionStorage.setItem(key, value)
+  } catch {
+    // Storage unavailable: the choice lasts until reload.
+  }
+}
+
+const isActive = (d: Dispatch) => !['RESOLVED', 'DECLINED', 'REASSIGNED'].includes(d.status)
+
+export function ResponderDashboard({ session }: { session: ResponderSession }) {
+  // null = not chosen yet this session; nothing is reported until the responder chooses
+  const [onDuty, setOnDuty] = useState<boolean | null>(() => {
+    const stored = readStored(DUTY_KEY)
+    return stored === null ? null : stored === 'true'
+  })
+  const [locationSource, setLocationSource] = useState(() => readStored(LOCATION_KEY) ?? 'gps')
+  const [banner, setBanner] = useState<{ kind: 'new' | 'revoked'; text: string } | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const { location, error: locationError } = useLocation(locationSource)
+  const presenceError = usePresence(onDuty, location)
+  const { alert, acknowledge } = useAlert()
+
+  const onNewDispatch = useCallback(
+    (d: Dispatch) => {
+      alert('New distress-alert dispatch', d.location?.fullAddress ?? 'Open the responder app for details')
+      setBanner({ kind: 'new', text: 'New distress-alert dispatch — review and accept below.' })
+    },
+    [alert],
+  )
+  const onRevoked = useCallback((d: Dispatch) => {
+    setBanner({ kind: 'revoked', text: `Command center reassigned #${d.incidentId.slice(0, 8).toUpperCase()} to another unit.` })
+  }, [])
+  const { dispatches, streamState, alertLatencyMs, upsert } = useDispatchFeed({ onNewDispatch, onRevoked })
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+
+  const active = dispatches
+    .filter(isActive)
+    .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime())
+  const finished = dispatches
+    .filter((d) => !isActive(d))
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+
+  const refresh = useCallback(async () => {
+    const latest = await fetchDispatches().catch(() => null)
+    latest?.forEach(upsert)
+  }, [upsert])
+
+  const handleAction = useCallback(
+    async (dispatch: Dispatch, action: ResponderAction, reason?: string) => {
+      acknowledge()
+      setBanner(null)
+      try {
+        await reportStatus(dispatch.incidentId, action, location, reason)
+      } catch (e) {
+        // Someone else changed it (e.g. reassigned): show the current state before the error
+        if (e instanceof ApiError && (e.status === 409 || e.status === 404)) await refresh()
+        throw e
+      }
+      await refresh()
+    },
+    [acknowledge, location, refresh],
+  )
+
+  function toggleDuty() {
+    unlockAlerts()
+    const next = !onDuty
+    setOnDuty(next)
+    store(DUTY_KEY, String(next))
+  }
+
+  function changeLocationSource(source: string) {
+    setLocationSource(source)
+    store(LOCATION_KEY, source)
+  }
+
+  async function signOut() {
+    if (onDuty) await updatePresence(false, location).catch(() => undefined)
+    store(DUTY_KEY, 'false')
+    await logout()
+  }
+
+  return (
+    <div className="mx-auto max-w-2xl px-4 pb-16 pt-4">
+      <header className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-400">{session.callsign}</p>
+          <h1 className="truncate text-xl font-bold text-white">{session.name}</h1>
+          {session.specialization && <p className="text-xs text-slate-500">{session.specialization.replace(/_/g, ' ').toLowerCase()}</p>}
+        </div>
+        <div className="flex items-center gap-2">
+          <ConnectionBadge state={streamState} />
+          <button
+            onClick={signOut}
+            disabled={active.length > 0}
+            title={active.length > 0 ? 'Finish or decline your active dispatch first' : 'Sign out'}
+            className="rounded-full p-2 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-30"
+            aria-label="Sign out"
+          >
+            <LogOut className="h-5 w-5" />
+          </button>
+        </div>
+      </header>
+
+      {banner && (
+        <div
+          role="alert"
+          className={`mt-4 flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold ${
+            banner.kind === 'new' ? 'animate-pulse bg-red-600 text-white' : 'bg-amber-400 text-slate-950'
+          }`}
+        >
+          <BellRing className="h-5 w-5 shrink-0" />
+          <span className="flex-1">{banner.text}</span>
+          <button
+            onClick={() => {
+              acknowledge()
+              setBanner(null)
+            }}
+            aria-label="Dismiss"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      <div className="mt-4">
+        <DutyPanel
+          onDuty={onDuty === true}
+          canGoOffDuty={active.length === 0}
+          onToggle={toggleDuty}
+          locationSource={locationSource}
+          onLocationSourceChange={changeLocationSource}
+          location={location}
+          locationError={locationError}
+          presenceError={presenceError}
+        />
+      </div>
+
+      <section className="mt-6 space-y-4" aria-label="Active dispatches">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          {active.length > 1 ? `${active.length} active dispatches` : 'Current dispatch'}
+        </h2>
+        {active.length === 0 ? (
+          <p className="rounded-2xl border border-dashed border-slate-700 p-8 text-center text-sm text-slate-400">
+            {onDuty
+              ? 'Standing by. You’ll be alerted the moment the command center dispatches you.'
+              : 'Go on duty to receive distress-alert dispatches.'}
+          </p>
+        ) : (
+          active.map((d) => (
+            <DispatchCard
+              key={d.incidentId}
+              dispatch={d}
+              myLocation={location}
+              callsign={session.callsign}
+              alertLatencyMs={alertLatencyMs.get(d.incidentId)}
+              now={now}
+              onAction={handleAction}
+            />
+          ))
+        )}
+      </section>
+
+      <div className="mt-8">
+        <DispatchHistory dispatches={finished} />
+      </div>
+    </div>
+  )
+}
