@@ -107,6 +107,8 @@ responder_web_app/
 │   │   ├── DispatchMap.tsx                # MapLibre GL v6 map: incident pin, responder marker, route layers
 │   │   ├── NavigationOverlay.tsx          # Full-screen in-app navigation (portal on <body>)
 │   │   ├── DutyPanel.tsx                  # Go on / off duty + location source
+│   │   ├── LocationPicker.tsx             # "Pick on map": tap / drag to set the responder's position
+│   │   ├── mapConfig.ts                   # Shared MapLibre worker URL + CARTO Dark Matter style
 │   │   ├── ConnectionBadge.tsx            # Live / Connecting / Reconnecting pill
 │   │   ├── DispatchHistory.tsx            # "Earlier this shift"
 │   │   ├── labels.ts                      # Decoded codes → plain language, route summary, distance helpers
@@ -252,7 +254,7 @@ export interface Coordinates {
 ### 7.2 `ResponderDashboard.tsx`
 1. **Header:** callsign (`UNIT-101`), name (*Liam Chen*), specialisation, **`ConnectionBadge`** (*Live* / *Connecting…* / *Reconnecting — checking every 10 s*), sign-out (disabled during an active dispatch).
 2. **Alert banner:** red pulsing *"New distress-alert dispatch — review and accept below."*; amber *"Command center reassigned #… to another unit."* when revoked.
-3. **`DutyPanel`:** *Go on duty* / *Go off duty* (off duty blocked during an active dispatch) and location source: *Device GPS* or *Demo: Downtown · University District · Chinook Centre · Airport (YYC) · Bowness*.
+3. **`DutyPanel`:** *Go on duty* / *Go off duty* (off duty blocked during an active dispatch) and location source: *Device GPS*, **Pick on map** (`LocationPicker` — tap the map or drag the pin; remembered for the tab), or *Demo: Downtown · University District · Chinook Centre · Airport (YYC) · Bowness*.
 4. **Active dispatches:** one `DispatchCard` each, newest first; otherwise *"Standing by. You'll be alerted the moment the command center dispatches you."*
 5. **`DispatchHistory`:** finished dispatches under *Earlier this shift*.
 
@@ -346,7 +348,8 @@ Integrates with realm **`pizza-co`** (`/realms/pizza-co/protocol/openid-connect/
 ### 8.5 Duty & Location (`src/hooks/usePresence.ts`, `src/hooks/useLocation.ts`)
 - Duty changes are sent immediately; while on duty, location is re-sent on ~50 m of movement and every **15 s**.
 - After a page reload the duty choice is restored for the tab; nothing is reported until the responder has chosen.
-- Location comes from `navigator.geolocation.watchPosition` (high accuracy) or a fixed Calgary demo location for desktops without GPS.
+- Location comes from `navigator.geolocation.watchPosition` (high accuracy), a position the responder **picks on the map**, or a fixed Calgary demo location.
+- **No endless "Locating…":** if GPS gives no fix within **15 s** (desktops often have no GPS, and some desktop browsers have no location service), the app explains why — blocked permission, position unavailable, or no fix yet — and offers **Pick on map**. It keeps listening for GPS in the background.
 
 ---
 
@@ -401,7 +404,7 @@ export default defineConfig({
 | **Phase 1** | **Dependencies, MapLibre Worker & Configuration** | `package.json` (+ `maplibre-gl`, `lucide-react`; − `socket.io-client`; `predev` / `prebuild`), `scripts/copy-maplibre-worker.mjs`, `vite.config.ts`, `.env.example`, `src/vite-env.d.ts`, `index.html`. |
 | **Phase 2** | **Domain Types, Keycloak Auth & REST Client** | `src/types/index.ts`, `src/services/auth.ts`, `src/services/api.ts`, `src/hooks/useSession.ts`, `src/pages/LoginPage.tsx`. |
 | **Phase 3** | **Real-Time Stream & Alerts** | `src/services/dispatchStream.ts`, `src/hooks/useDispatchFeed.ts`, `src/hooks/useAlert.ts`, `src/components/ConnectionBadge.tsx`. |
-| **Phase 4** | **Duty & Location** | `src/hooks/useLocation.ts`, `src/hooks/usePresence.ts`, `src/components/DutyPanel.tsx`. |
+| **Phase 4** | **Duty & Location** | `src/hooks/useLocation.ts`, `src/hooks/usePresence.ts`, `src/components/DutyPanel.tsx`, `src/components/LocationPicker.tsx`. |
 | **Phase 5** | **Dispatch Card, Status Tracker & Responder Actions** | `src/components/DispatchCard.tsx`, `src/components/StatusTracker.tsx`, `src/components/labels.ts`, `src/components/DispatchHistory.tsx`, `src/pages/ResponderDashboard.tsx`, `src/App.tsx`. |
 | **Phase 6** | **MapLibre Map, Driving Route & In-App Navigation** | `src/services/routing.ts`, `src/hooks/useRoute.ts`, `src/components/DispatchMap.tsx`, `src/components/NavigationOverlay.tsx`. |
 | **Phase 7** | **Build, Lint & End-to-End Verification** | Run `npm run build` (`tsc -b && vite build`) and `npm run lint` in `responder_web_app` (zero errors), then the browser checks below. |
@@ -440,5 +443,6 @@ npm run dev            # http://localhost:5174  (needs Keycloak :8081 + backend;
 | Badge shows *Reconnecting* | `api-gateway` or `order_service` is restarting; the app retries and polls every 10 s meanwhile. |
 | *"Incorrect username or password"* with the right password | Keycloak realm not provisioned — run `infra/keycloak/provision-keycloak-users.sh`. |
 | Command center shows a unit assigned but the portal is empty | The command-center dashboard is showing its built-in demo data (top right: *Calgary Tactical Seed*) or loaded before the backend was up — reload it. |
+| Location stuck or *"No GPS fix yet"* although permission is allowed | The computer has no GPS / the browser has no location service (common on Linux desktops). Choose **Pick on map** and tap where you are; phones with GPS work automatically. |
 | Map is blank | No internet access to `basemaps.cartocdn.com`, or the worker is missing — start with `npm run dev` (it copies the worker first). |
 | *"Road route unavailable — showing straight line"* | OSRM unreachable; distance and straight line still shown. |

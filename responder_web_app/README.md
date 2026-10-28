@@ -13,7 +13,7 @@ Field app for Pizza Co. responders (`ROLE_RESPONDER`). Covers the user stories:
 | Sign-in | Keycloak realm `pizza-co`, public client `responder-app` (password grant, as provisioned by `infra/keycloak/provision-keycloak-users.sh`). Only `ROLE_RESPONDER` accounts get in. Tokens renew automatically before they expire; sign-out also ends the Keycloak session. The session is per browser tab. |
 | API access | All calls go to `api-gateway` (`/api/v1/responders/**`), which validates the token, requires `ROLE_RESPONDER`, and passes the verified identity (`X-User-Id` = Keycloak username, e.g. `responder1`; `X-Responder-Callsign` = `unit_callsign`) to `order_service`. |
 | Live alerts | `GET /api/v1/responders/stream` (SSE, read with `fetch` so the token can be sent). Events: `snapshot`, `dispatch:assigned`, `dispatch:updated`, `dispatch:revoked`. Keep-alive every 10 s; 25 s of silence or a dropped connection triggers reconnect with backoff, and the app polls every 10 s while disconnected. A dispatch that arrives during an outage is still alerted when the stream reconnects. |
-| Duty & location | `POST /api/v1/responders/presence` with `AVAILABLE` / `OFF_DUTY` and GPS (or a demo location) — sent on change, on ~50 m of movement, and every 15 s while on duty. Going off duty or signing out is blocked while a dispatch is active, so an incident isn't dropped by accident. |
+| Duty & location | `POST /api/v1/responders/presence` with `AVAILABLE` / `OFF_DUTY` and the location from device GPS, **Pick on map** (tap the map where you are — for computers without GPS), or a demo location. If GPS gives no fix within 15 s the app says why instead of showing *Locating…* forever — sent on change, on ~50 m of movement, and every 15 s while on duty. Going off duty or signing out is blocked while a dispatch is active, so an incident isn't dropped by accident. |
 | Navigation | In-app MapLibre map (same library, worker setup and CARTO basemap as `command_center_web_app`) on each dispatch, showing the incident, the responder's live position and the driving route with distance and ETA (OSRM, `VITE_ROUTING_URL`; falls back to a straight line). **Navigate** opens it full screen inside the portal, so the responder never leaves the app; the route re-plans as they move. |
 | Status updates | `POST …/dispatches/{incidentId}/accept`, `…/decline`, `PATCH …/dispatches/{incidentId}/status`. Status only moves forward (409 otherwise); a responder can only update their own dispatches (404 otherwise). |
 
@@ -27,7 +27,7 @@ npm install
 npm run dev        # http://localhost:5174 (proxies /api -> :8080 and /realms -> :8081)
 ```
 
-Sign in as `responder1` / `Responder1!2026` (… `responder5` / `Responder5!2026`). Allow notifications when asked. On a desktop without GPS, pick a **Demo** location so the command center can match you to nearby incidents.
+Sign in as `responder1` / `Responder1!2026` (… `responder5` / `Responder5!2026`). Allow notifications when asked. On a computer without GPS, choose **Pick on map** (or a **Demo** location) so the command center can match you to nearby incidents.
 
 Without Docker, Keycloak can run locally (Java 21) and be provisioned with the same script:
 

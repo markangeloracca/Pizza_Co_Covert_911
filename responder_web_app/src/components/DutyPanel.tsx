@@ -1,6 +1,7 @@
 import { Power } from 'lucide-react'
 import { DEMO_LOCATIONS } from '@/hooks'
 import type { Coordinates } from '@/types'
+import { LocationPicker } from './LocationPicker'
 
 interface Props {
   onDuty: boolean
@@ -11,9 +12,22 @@ interface Props {
   location: Coordinates | null
   locationError: string | null
   presenceError: string | null
+  pickedLocation: Coordinates | null
+  onPickLocation: (location: Coordinates) => void
 }
 
-export function DutyPanel({ onDuty, canGoOffDuty, onToggle, locationSource, onLocationSourceChange, location, locationError, presenceError }: Props) {
+export function DutyPanel({
+  onDuty,
+  canGoOffDuty,
+  onToggle,
+  locationSource,
+  onLocationSourceChange,
+  location,
+  locationError,
+  presenceError,
+  pickedLocation,
+  onPickLocation,
+}: Props) {
   const toggleDisabled = onDuty && !canGoOffDuty
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4" aria-label="Duty status">
@@ -44,14 +58,28 @@ export function DutyPanel({ onDuty, canGoOffDuty, onToggle, locationSource, onLo
           onChange={(e) => onLocationSourceChange(e.target.value)}
         >
           <option value="gps">Device GPS</option>
+          <option value="map">Pick on map</option>
           {Object.entries(DEMO_LOCATIONS).map(([key, place]) => (
             <option key={key} value={key}>Demo: {place.label}</option>
           ))}
         </select>
         <span className="text-xs text-slate-500">
-          {locationError ?? (location ? `${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}` : 'Locating…')}
+          {location
+            ? `${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}`
+            : locationError
+              ? ''
+              : locationSource === 'map'
+                ? 'Not set yet'
+                : 'Locating…'}
         </span>
       </div>
+      {locationError && (
+        <p role="status" className="mt-2 rounded-lg bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
+          {locationError}{' '}
+          <button className="font-semibold underline" onClick={() => onLocationSourceChange('map')}>Pick on map</button>
+        </p>
+      )}
+      {locationSource === 'map' && <LocationPicker value={pickedLocation} onChange={onPickLocation} />}
       {presenceError && <p role="alert" className="mt-2 text-xs text-red-300">Couldn’t update duty status: {presenceError}</p>}
     </section>
   )

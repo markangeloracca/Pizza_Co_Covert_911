@@ -10,8 +10,28 @@ export const DEMO_LOCATIONS: Record<string, Coordinates & { label: string }> = {
   bowness: { label: 'Bowness', latitude: 51.089, longitude: -114.22 },
 }
 
-/** The device's live GPS position, or a demo location. */
-export function useLocation(source: string) {
+/** Give up waiting for a fix after this long and say why (the watch keeps trying in the background). */
+const GPS_TIMEOUT_MS = 15_000
+
+const NO_FIX_MESSAGE =
+  'No GPS fix yet — this computer may not have GPS. Still trying; you can pick your location on the map meanwhile.'
+
+function gpsErrorMessage(error: GeolocationPositionError) {
+  switch (error.code) {
+    case error.PERMISSION_DENIED:
+      return 'Location is blocked for this site — allow it in the browser’s site settings, or pick your location on the map.'
+    case error.POSITION_UNAVAILABLE:
+      return 'This device couldn’t determine its location — pick your location on the map instead.'
+    default:
+      return NO_FIX_MESSAGE
+  }
+}
+
+/**
+ * The responder's position: live device GPS, a location picked on the map, or a demo location.
+ * GPS problems are reported instead of waiting forever.
+ */
+export function useLocation(source: string, picked: Coordinates | null) {
   const [gps, setGps] = useState<Coordinates | null>(null)
   const [error, setError] = useState<string | null>(null)
   const useGps = source === 'gps'
@@ -19,25 +39,36 @@ export function useLocation(source: string) {
   useEffect(() => {
     if (!useGps) return
     if (!navigator.geolocation) {
-      setError('GPS is not available on this device')
+      setError('This browser has no location support — pick your location on the map instead.')
       return
     }
+    setError(null)
+    let gotFix = false
+    // Some browsers never call back at all (e.g. no location service on a desktop), so keep our own deadline
+    const deadline = setTimeout(() => {
+      if (!gotFix) setError(NO_FIX_MESSAGE)
+    }, GPS_TIMEOUT_MS)
     const watchId = navigator.geolocation.watchPosition(
       (position) => {
+        gotFix = true
         setGps({ latitude: position.coords.latitude, longitude: position.coords.longitude })
         setError(null)
       },
-      (e) => setError(e.code === e.PERMISSION_DENIED ? 'Location permission denied' : 'Waiting for GPS fix…'),
-      { enableHighAccuracy: true, maximumAge: 5_000 },
+      (e) => setError(gpsErrorMessage(e)),
+      { enableHighAccuracy: true, maximumAge: 10_000, timeout: GPS_TIMEOUT_MS },
     )
-    return () => navigator.geolocation.clearWatch(watchId)
+    return () => {
+      clearTimeout(deadline)
+      navigator.geolocation.clearWatch(watchId)
+    }
   }, [useGps])
 
   const location = useMemo(() => {
     if (useGps) return gps
+    if (source === 'map') return picked
     const preset = DEMO_LOCATIONS[source]
     return preset ? { latitude: preset.latitude, longitude: preset.longitude } : null
-  }, [useGps, gps, source])
+  }, [useGps, gps, source, picked])
 
   return { location, error: useGps ? error : null }
 }

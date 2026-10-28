@@ -6,15 +6,12 @@ import {
   Map as MapLibre,
   Marker,
   NavigationControl,
-  setWorkerUrl,
   type GeoJSONSource,
 } from 'maplibre-gl'
 import type { Route } from '@/services'
 import type { Coordinates } from '@/types'
+import { MAP_STYLE } from './mapConfig'
 
-// Same basemap and worker setup as command_center_web_app (MapLibre v6 serves its worker from /public)
-setWorkerUrl('/maplibre-gl-worker.mjs')
-const STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
 const ROUTE_SOURCE = 'route'
 
 interface Props {
@@ -88,7 +85,7 @@ export function DispatchMap({ incident, responder, route, callsign, interactive,
   useEffect(() => {
     const map = new MapLibre({
       container: containerRef.current!,
-      style: STYLE,
+      style: MAP_STYLE,
       center: [incident.longitude, incident.latitude],
       zoom: 14,
       attributionControl: false,

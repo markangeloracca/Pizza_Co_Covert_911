@@ -3,10 +3,11 @@ import { BellRing, LogOut, X } from 'lucide-react'
 import { ConnectionBadge, DispatchCard, DispatchHistory, DutyPanel } from '@/components'
 import { unlockAlerts, useAlert, useDispatchFeed, useLocation, usePresence } from '@/hooks'
 import { ApiError, fetchDispatches, logout, reportStatus, updatePresence } from '@/services'
-import type { Dispatch, ResponderAction, ResponderSession } from '@/types'
+import type { Coordinates, Dispatch, ResponderAction, ResponderSession } from '@/types'
 
 const DUTY_KEY = 'pizzaco.responder.onDuty'
 const LOCATION_KEY = 'pizzaco.responder.locationSource'
+const PICKED_KEY = 'pizzaco.responder.pickedLocation'
 
 function readStored(key: string): string | null {
   try {
@@ -35,7 +36,15 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
   const [locationSource, setLocationSource] = useState(() => readStored(LOCATION_KEY) ?? 'gps')
   const [banner, setBanner] = useState<{ kind: 'new' | 'revoked'; text: string } | null>(null)
   const [now, setNow] = useState(() => Date.now())
-  const { location, error: locationError } = useLocation(locationSource)
+  const [pickedLocation, setPickedLocation] = useState<Coordinates | null>(() => {
+    try {
+      const saved = readStored(PICKED_KEY)
+      return saved ? (JSON.parse(saved) as Coordinates) : null
+    } catch {
+      return null
+    }
+  })
+  const { location, error: locationError } = useLocation(locationSource, pickedLocation)
   const presenceError = usePresence(onDuty, location)
   const { alert, acknowledge } = useAlert()
 
@@ -89,6 +98,11 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
     const next = !onDuty
     setOnDuty(next)
     store(DUTY_KEY, String(next))
+  }
+
+  function pickLocation(next: Coordinates) {
+    setPickedLocation(next)
+    store(PICKED_KEY, JSON.stringify(next))
   }
 
   function changeLocationSource(source: string) {
@@ -155,6 +169,8 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
           location={location}
           locationError={locationError}
           presenceError={presenceError}
+          pickedLocation={pickedLocation}
+          onPickLocation={pickLocation}
         />
       </div>
 
