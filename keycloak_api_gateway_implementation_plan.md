@@ -91,11 +91,11 @@ All 12 required accounts are provisioned inside the **`pizza-co`** Keycloak real
 | `/api/v1/dispatch/incidents/**` | `GET`, `POST`, `PUT`, `PATCH` | `ROLE_DISPATCHER` | `command_center_service` (`:8084`) | View decoded incidents, severity, coordinates, tactical flags, and triage/review queue. |
 | `/api/v1/dispatch/responders/**` | `GET`, `POST`, `PATCH` | `ROLE_DISPATCHER` | `command_center_service` (`:8084`) | View available responders, duty status (`AVAILABLE`, `RESERVED`, `BUSY`, `OFF_DUTY`), and live GPS positions. |
 | `/api/v1/dispatch/assignments/**`, `/api/v1/dispatch/**` | `GET`, `POST`, `PUT`, `PATCH` | `ROLE_DISPATCHER` | `command_center_service` (`:8084`) | Monitor active dispatches, responder status updates, and manual dispatch overrides. |
-| `/api/v1/responders/presence` | `POST`, `PUT` | `ROLE_RESPONDER` | `order_service` (`:8082`) | Toggle duty status (`AVAILABLE` / `OFF_DUTY`) and report live GPS location (`responders.presence-updated`). |
-| `/api/v1/responders/dispatches` | `GET` | `ROLE_RESPONDER` | `order_service` (`:8082`) | Receive assigned dispatch requests with incident context, priority, tactical flags, and victim location. |
-| `/api/v1/responders/dispatches/{id}/accept` | `POST` | `ROLE_RESPONDER` | `order_service` (`:8082`) | **Accept** a dispatch assignment (`dispatches.status-changed` → `ACCEPTED`). |
-| `/api/v1/responders/dispatches/{id}/decline` | `POST` | `ROLE_RESPONDER` | `order_service` (`:8082`) | **Reject/Decline** a dispatch assignment (`dispatches.status-changed` → `DECLINED`, triggering reassignment). |
-| `/api/v1/responders/dispatches/{id}/status` | `POST`, `PATCH`, `PUT` | `ROLE_RESPONDER` | `order_service` (`:8082`) | Advance responder progress through `EN_ROUTE`, `ON_SCENE`, and `RESOLVED`. |
+| `/api/v1/responders/presence` | `POST`, `PUT` | `ROLE_RESPONDER` | `responder_service` (`:8086`) | Toggle duty status (`AVAILABLE` / `OFF_DUTY`) and report live GPS location (`responders.presence-updated`). |
+| `/api/v1/responders/dispatches` | `GET` | `ROLE_RESPONDER` | `responder_service` (`:8086`) | Receive assigned dispatch requests with incident context, priority, tactical flags, and victim location. |
+| `/api/v1/responders/dispatches/{id}/accept` | `POST` | `ROLE_RESPONDER` | `responder_service` (`:8086`) | **Accept** a dispatch assignment (`dispatches.status-changed` → `ACCEPTED`). |
+| `/api/v1/responders/dispatches/{id}/decline` | `POST` | `ROLE_RESPONDER` | `responder_service` (`:8086`) | **Reject/Decline** a dispatch assignment (`dispatches.status-changed` → `DECLINED`, triggering reassignment). |
+| `/api/v1/responders/dispatches/{id}/status` | `POST`, `PATCH`, `PUT` | `ROLE_RESPONDER` | `responder_service` (`:8086`) | Advance responder progress through `EN_ROUTE`, `ON_SCENE`, and `RESOLVED`. |
 
 ---
 
@@ -504,9 +504,9 @@ spring:
           predicates:
             - Path=/api/v1/order,/api/v1/order/**,/api/v1/orders,/api/v1/orders/**,/api/v1/order-status,/api/v1/menu,/api/v1/menu/**
 
-        # 2. Responder Presence & Dispatch Action APIs -> order_service (port 8082)
+        # 2. Responder Presence & Dispatch Action APIs -> responder_service (port 8086)
         - id: responder-service-routes
-          uri: ${ORDER_SERVICE_URL:lb://ORDER_SERVICE}
+          uri: ${RESPONDER_SERVICE_URL:lb://RESPONDER_SERVICE}
           predicates:
             - Path=/api/v1/responders/**
 

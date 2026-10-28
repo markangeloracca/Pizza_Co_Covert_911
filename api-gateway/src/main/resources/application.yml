@@ -4,6 +4,14 @@ server:
 spring:
   application:
     name: api-gateway
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Keycloak realm (see infra/keycloak/provision-keycloak-users.sh). Keys are fetched lazily,
+          # so the gateway starts even if Keycloak is not up yet.
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/pizza-co}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8081/realms/pizza-co/protocol/openid-connect/certs}
   cloud:
     gateway:
       default-filters:
@@ -33,11 +41,11 @@ spring:
             allowCredentials: true
             maxAge: 3600
       routes:
-        # Order Service (port 8082) - Menu, Customer Orders, and Responder Presence/Dispatch Endpoints
+        # Order Service (port 8082) - Menu, Customer Orders, and Order Status Endpoints
         - id: order-service
           uri: ${ORDER_SERVICE_URL:http://localhost:8082}
           predicates:
-            - Path=/api/v1/order,/api/v1/order/**,/api/v1/orders,/api/v1/orders/**,/api/v1/order-status,/api/v1/menu,/api/v1/menu/**,/api/v1/responders,/api/v1/responders/**
+            - Path=/api/v1/order,/api/v1/order/**,/api/v1/orders,/api/v1/orders/**,/api/v1/order-status,/api/v1/menu,/api/v1/menu/**
 
         # Order Incident Adapter Service (port 8083) - Covert Codebook & Decode Preview Endpoints
         - id: order-incident-adapter-service
@@ -50,6 +58,12 @@ spring:
           uri: ${COMMAND_CENTER_SERVICE_URL:http://localhost:8084}
           predicates:
             - Path=/api/v1/dispatch,/api/v1/dispatch/**
+
+        # Responder Service (port 8086) - Responder Presence, Live Dispatch Stream & Dispatch Status Endpoints
+        - id: responder-service
+          uri: ${RESPONDER_SERVICE_URL:http://localhost:8086}
+          predicates:
+            - Path=/api/v1/responders,/api/v1/responders/**
 eureka:
   client:
     service-url:

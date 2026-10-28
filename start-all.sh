@@ -10,6 +10,7 @@
 #      - order_service (port 8082, Swagger UI enabled)
 #      - order_incident_adapter_service (port 8083, Swagger UI enabled)
 #      - command_center_service (port 8084)
+#      - responder_service (port 8086, Swagger UI enabled)
 #      - api-gateway (port 8080)
 #   5. Frontend Applications:
 #      - command_center_web_app (Vite React, port 5173)
@@ -221,6 +222,7 @@ stop_all() {
   stop_process_by_pid_or_port "responder_web_app" "5174"
   stop_process_by_pid_or_port "command_center_web_app" "5173"
   stop_process_by_pid_or_port "api-gateway" "8080"
+  stop_process_by_pid_or_port "responder_service" "8086"
   stop_process_by_pid_or_port "command_center_service" "8084"
   stop_process_by_pid_or_port "order_incident_adapter_service" "8083"
   stop_process_by_pid_or_port "order_service" "8082"
@@ -263,6 +265,7 @@ print_status() {
   check_row "Order Service (+ Swagger)"      "8082"                   "http://localhost:8082/swagger-ui.html"
   check_row "Incident Adapter (+ Swagger)"   "8083"                   "http://localhost:8083/swagger-ui.html"
   check_row "Command Center Service"         "8084"                   "http://localhost:8084/actuator/health"
+  check_row "Responder Service (+ Swagger)"  "8086"                   "http://localhost:8086/swagger-ui.html"
   check_row "Command Center Web App"         "5173"                   "http://localhost:5173"
   check_row "Responder Web App"              "5174"                   "http://localhost:5174"
   check_row "Order App (Expo Web/Metro)"     "${ORDER_APP_PORT:-8085}" "http://localhost:${ORDER_APP_PORT:-8085}"
@@ -314,11 +317,13 @@ start_all() {
   start_spring_service "order_service" "order_service" "8082"
   start_spring_service "order_incident_adapter_service" "order_incident_adapter_service" "8083"
   start_spring_service "command_center_service" "command_center_service" "8084" "-Dspring-boot.run.profiles=local"
+  start_spring_service "responder_service" "responder_service" "8086"
   start_spring_service "api-gateway" "api-gateway" "8080"
 
   wait_for_http "order_service" "http://localhost:8082/actuator/health" 90
   wait_for_http "order_incident_adapter_service" "http://localhost:8083/actuator/health" 90
   wait_for_http "command_center_service" "http://localhost:8084/actuator/health" 90
+  wait_for_http "responder_service" "http://localhost:8086/actuator/health" 90
   wait_for_http "api-gateway" "http://localhost:8080/actuator/health" 90
 
   # 5. Start Frontend Applications

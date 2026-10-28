@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "name": "Pizza Co - Responder Service (via API Gateway)",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}

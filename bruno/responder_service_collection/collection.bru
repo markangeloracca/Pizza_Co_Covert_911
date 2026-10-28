@@ -1,0 +1,19 @@
+auth {
+  mode: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  # Pizza Co. — `responder_service` Bruno Collection (via `api-gateway` `:8080`)
+  
+  This Bruno collection tests all REST endpoints exposed by **`responder_service` (`:8086`)** routed through **`api-gateway` (`http://localhost:8080`)** and authenticated using **Keycloak (`http://localhost:8081`)** OAuth2/OIDC JWT tokens with `ROLE_RESPONDER`.
+  
+  ## Quick Start
+  1. Select the **`api-gateway-local`** environment in Bruno.
+  2. Run **`00-auth/01-login-responder1`**. The post-response script automatically saves the JWT to `{{accessToken}}`.
+  3. Put the responder on duty with `01-dispatches/01-update-responder-presence`, then place an order from the **Order Service collection** so the command center dispatches them.
+  4. Run `01-dispatches/02-get-assigned-dispatches` before `03`-`05` — it saves the responder's real active dispatch as `{{dispatchId}}` (responders can only act on their own dispatches, and status only moves forward: accept → `EN_ROUTE` → `ON_SCENE` → `RESOLVED`).
+}

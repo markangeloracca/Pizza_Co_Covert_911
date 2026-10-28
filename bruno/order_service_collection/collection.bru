@@ -13,6 +13,8 @@ docs {
   
   ## Quick Start
   1. Select the **`api-gateway-local`** environment in Bruno.
-  2. Run **`00-auth/01-login-customer1`** (for customer endpoints) or **`00-auth/02-login-responder1`** (for responder endpoints). The post-response script automatically saves the JWT to `{{accessToken}}`.
-  3. Execute any request in `01-menu`, `02-customer-orders`, or `03-responders`. Every request includes pre-configured **Examples** in Bruno's Examples tab.
+  2. Run **`00-auth/01-login-customer1`**. The post-response script automatically saves the JWT to `{{accessToken}}`.
+  3. Execute any request in `01-menu` or `02-customer-orders`. Every request includes pre-configured **Examples** in Bruno's Examples tab.
+  
+  Responder endpoints (`/api/v1/responders/**`) are served by `responder_service` — see `bruno/responder_service_collection`.
 }

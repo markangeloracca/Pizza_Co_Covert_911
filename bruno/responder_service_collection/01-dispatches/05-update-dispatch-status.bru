@@ -1,0 +1,137 @@
+meta {
+  name: 05 - Update Dispatch Scene Status (PATCH /api/v1/responders/dispatches/{dispatchId}/status)
+  type: http
+  seq: 5
+}
+
+patch {
+  url: {{gatewayUrl}}/api/v1/responders/dispatches/{{dispatchId}}/status
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+  X-User-Id: {{responder1Username}}
+}
+
+body:json {
+  {
+    "status": "EN_ROUTE",
+    "lat": 51.0528,
+    "lng": -114.0836
+  }
+}
+
+docs {
+  # Update Responder Dispatch Status (`PATCH /api/v1/responders/dispatches/{dispatchId}/status`)
+  
+  Advances the responder's operational state through:
+  - `EN_ROUTE` (advances customer pizza order to `OUT_FOR_DELIVERY`)
+  - `ON_SCENE` (customer pizza order stays `OUT_FOR_DELIVERY`)
+  - `RESOLVED` (advances customer pizza order to `DELIVERED`, closes the incident in `command_center_service` and returns the responder to `AVAILABLE`)
+  
+  Status only moves forward: accept first (`03-accept-dispatch`), then `EN_ROUTE` → `ON_SCENE` → `RESOLVED` (skipping ahead is allowed, going back is not). An invalid move returns `409 Conflict`, e.g. *"This dispatch is DISPATCHED and can't be marked EN_ROUTE."* Change `"status"` in the body to send the next step.
+  
+  **Before running:** run `02-get-assigned-dispatches` — it saves the responder's active dispatch as `{{dispatchId}}`. Unknown dispatches or another responder's dispatch return `404`.
+}
+
+example {
+  name: 200 OK - Responder1 Status Updated to EN_ROUTE
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/responders/dispatches/77777777-7777-7777-7777-777777777777/status
+    method: PATCH
+    mode: json
+    headers: {
+      Content-Type: application/json
+      Authorization: Bearer {{accessToken}}
+      X-User-Id: responder1
+    }
+    body:json: {
+      {
+        "orderId": "22222222-2222-2222-2222-222222222222",
+        "status": "EN_ROUTE",
+        "lat": 51.0528,
+        "lng": -114.0836
+      }
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "eventId": "e3334444-5555-6666-7777-888899990000",
+          "eventType": "DISPATCH_STATUS_CHANGED",
+          "occurredAt": "2026-10-27T01:32:10Z",
+          "incidentId": "77777777-7777-7777-7777-777777777777",
+          "orderId": "22222222-2222-2222-2222-222222222222",
+          "responderId": "responder1",
+          "status": "EN_ROUTE",
+          "reason": null,
+          "lat": 51.0528,
+          "lng": -114.0836
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: 200 OK - Responder1 Status Updated to RESOLVED
+  
+  request: {
+    url: {{gatewayUrl}}/api/v1/responders/dispatches/77777777-7777-7777-7777-777777777777/status
+    method: PATCH
+    mode: json
+    headers: {
+      Content-Type: application/json
+      Authorization: Bearer {{accessToken}}
+      X-User-Id: responder1
+    }
+    body:json: {
+      {
+        "orderId": "22222222-2222-2222-2222-222222222222",
+        "status": "RESOLVED",
+        "lat": 51.05342,
+        "lng": -114.08419
+      }
+    }
+  }
+  
+  response: {
+    headers: {
+      Content-Type: application/json
+    }
+    status: {
+      code: 200
+      text: OK
+    }
+    body: {
+      type: json
+      content: '''
+        {
+          "eventId": "f4445555-6666-7777-8888-999900001111",
+          "eventType": "DISPATCH_STATUS_CHANGED",
+          "occurredAt": "2026-10-27T01:45:00Z",
+          "incidentId": "77777777-7777-7777-7777-777777777777",
+          "orderId": "22222222-2222-2222-2222-222222222222",
+          "responderId": "responder1",
+          "status": "RESOLVED",
+          "reason": null,
+          "lat": 51.05342,
+          "lng": -114.08419
+        }
+      '''
+    }
+  }
+}
