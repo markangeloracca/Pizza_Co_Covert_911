@@ -1,0 +1,309 @@
+import * as Location from 'expo-location';
+import { useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { orderService } from '@/api';
+import {
+  Button,
+  Card,
+  GlassSurface,
+  Icon,
+  SectionLabel,
+  SelectableRow,
+  TextField,
+} from '@/components/ui';
+import { Radii, Spacing } from '@/constants/theme';
+import { LocationPicker, type PickedLocation } from '@/features/checkout/LocationPicker';
+import { useTheme } from '@/hooks/use-theme';
+import { toOrderItems, useCartStore, useCartSubtotal } from '@/store/cart';
+import {
+  resolveOptions,
+  useMenuOrderAddOns,
+  useMenuStore,
+} from '@/store/menu';
+import { useIsSignedIn } from '@/store/session';
+import type { OrderDraft } from '@/types/order';
+import { formatAddCents, formatCents } from '@/utils/money';
+
+const DELIVERY_FEE_CENTS = 299;
+/** Accuracy (m) attributed to a coordinate derived from a typed address. */
+const ADDRESS_ACCURACY_M = 100;
+
+/** Best-effort forward geocode of a typed address → a coordinate. */
+async function geocodeAddress(address: string): Promise<PickedLocation | null> {
+  try {
+    const [first] = await Location.geocodeAsync(address);
+    if (!first) return null;
+    return {
+      latitude: first.latitude,
+      longitude: first.longitude,
+      accuracy: first.accuracy ?? ADDRESS_ACCURACY_M,
+      address,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export default function Checkout() {
+  const theme = useTheme();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+
+  const lines = useCartStore((s) => s.lines);
+  const clear = useCartStore((s) => s.clear);
+  const subtotal = useCartSubtotal();
+  const signedIn = useIsSignedIn();
+
+  const orderAddOns = useMenuOrderAddOns();
+  const menuStatus = useMenuStore((s) => s.status);
+  const loadMenu = useMenuStore((s) => s.load);
+
+  const [address, setAddress] = useState('');
+  const [unit, setUnit] = useState('');
+  const [accessCode, setAccessCode] = useState('');
+  const [notes, setNotes] = useState('');
+  const [selectedAddOns, setSelectedAddOns] = useState<ReadonlySet<string>>(
+    new Set()
+  );
+  const [picked, setPicked] = useState<PickedLocation | null>(null);
+  const [placing, setPlacing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // The picker reports a precise coordinate and (on native) a reverse-geocoded
+  // address. Keep the coordinate, and let the resolved address seed the field
+  // the first time — the customer can still edit it by hand afterwards.
+  const handlePicked = useCallback((loc: PickedLocation) => {
+    setPicked(loc);
+    if (loc.address) {
+      setAddress((current) => (current.trim().length === 0 ? loc.address : current));
+    }
+  }, []);
+
+  // Order-level add-ons come from the catalog; ensure it is loaded.
+  useEffect(() => {
+    if (menuStatus === 'idle') loadMenu();
+  }, [menuStatus, loadMenu]);
+
+  const toggleAddOn = (code: string) => {
+    setSelectedAddOns((prev) => {
+      const next = new Set(prev);
+      next.has(code) ? next.delete(code) : next.add(code);
+      return next;
+    });
+  };
+
+  const chosenAddOns = resolveOptions(orderAddOns, [...selectedAddOns]);
+  const addOnTotal = chosenAddOns.reduce((s, o) => s + o.priceCents, 0);
+  const total = subtotal + addOnTotal + DELIVERY_FEE_CENTS;
+
+  const canPlace =
+    address.trim().length > 4 && lines.length > 0 && signedIn && !placing;
+
+  const handlePlaceOrder = async () => {
+    if (!canPlace) return;
+    setPlacing(true);
+    setError(null);
+    try {
+      // Always send a real coordinate: prefer the picked fix, otherwise derive
+      // one from the typed address so an order is never placed without a point
+      // the downstream map can use. If neither resolves, we stop and ask —
+      // quietly, as an ordinary address prompt — rather than send a bogus point.
+      const fix = picked ?? (await geocodeAddress(address.trim()));
+      if (!fix) {
+        setError("We couldn't find that address. Please check it and try again.");
+        return;
+      }
+      const draft: OrderDraft = {
+        orderType: 'DELIVERY',
+        location: {
+          latitude: fix.latitude,
+          longitude: fix.longitude,
+          accuracy: fix.accuracy,
+          address: address.trim(),
+          unit: unit.trim() || undefined,
+          accessCode: accessCode.trim() || undefined,
+        },
+        items: toOrderItems(lines),
+        addOns: [...selectedAddOns],
+        instructions: notes.trim(),
+      };
+      const placed = await orderService.placeOrder(draft);
+      clear();
+      router.replace({
+        pathname: '/confirmation',
+        params: {
+          orderId: placed.orderId,
+          eta: `${placed.estimatedDeliveryMinutes} min`,
+        },
+      });
+    } catch {
+      // Ordinary ordering error — no backend/internal detail (covertness rule).
+      setError("We couldn't place your order. Please try again.");
+    } finally {
+      setPlacing(false);
+    }
+  };
+
+  return (
+    <KeyboardAvoidingView
+      style={[styles.flex, { backgroundColor: theme.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.scroll}
+      >
+        <Text style={[styles.section, { color: theme.text }]}>Delivery details</Text>
+
+        <TextField
+          label="Delivery address"
+          value={address}
+          onChangeText={setAddress}
+          placeholder="123 Main St, Calgary, AB"
+          autoCapitalize="words"
+        />
+        <View style={styles.inlineRow}>
+          <View style={styles.inlineField}>
+            <TextField
+              label="Unit (optional)"
+              value={unit}
+              onChangeText={setUnit}
+              placeholder="Apt 4B"
+            />
+          </View>
+          <View style={styles.inlineField}>
+            <TextField
+              label="Buzzer / access (optional)"
+              value={accessCode}
+              onChangeText={setAccessCode}
+              placeholder="#1234"
+            />
+          </View>
+        </View>
+
+        <LocationPicker onChange={handlePicked} />
+
+        <TextField
+          label="Notes for the kitchen (optional)"
+          value={notes}
+          onChangeText={setNotes}
+          placeholder="Ring the doorbell, leave at door…"
+          multiline
+          style={styles.notes}
+        />
+
+        {orderAddOns.length > 0 ? (
+          <View style={styles.block}>
+            <SectionLabel>ADD TO YOUR ORDER</SectionLabel>
+            <View style={styles.rows}>
+              {orderAddOns.map((o) => (
+                <SelectableRow
+                  key={o.code}
+                  icon={o.icon}
+                  label={o.name}
+                  priceLabel={o.priceCents > 0 ? formatAddCents(o.priceCents) : undefined}
+                  selected={selectedAddOns.has(o.code)}
+                  onToggle={() => toggleAddOn(o.code)}
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        <Card padded style={styles.summary}>
+          <Row label="Subtotal" value={formatCents(subtotal)} theme={theme} />
+          {addOnTotal > 0 ? (
+            <Row label="Add-ons" value={formatCents(addOnTotal)} theme={theme} />
+          ) : null}
+          <Row label="Delivery fee" value={formatCents(DELIVERY_FEE_CENTS)} theme={theme} />
+          <View style={[styles.divider, { backgroundColor: theme.border }]} />
+          <Row label="Total" value={formatCents(total)} theme={theme} emphasized />
+        </Card>
+
+        {error ? (
+          <Text style={[styles.error, { color: theme.danger }]}>{error}</Text>
+        ) : null}
+      </ScrollView>
+
+      <GlassSurface style={[styles.bar, { paddingBottom: insets.bottom + Spacing.two }]}>
+        <Button fullWidth loading={placing} disabled={!canPlace} onPress={handlePlaceOrder}>
+          <Button.Icon>
+            <Icon name="checkmark.circle.fill" size={18} color="onAccent" />
+          </Button.Icon>
+          <Button.Text>{`Place Order · ${formatCents(total)}`}</Button.Text>
+        </Button>
+      </GlassSurface>
+    </KeyboardAvoidingView>
+  );
+}
+
+function Row({
+  label,
+  value,
+  theme,
+  emphasized = false,
+}: {
+  label: string;
+  value: string;
+  theme: ReturnType<typeof useTheme>;
+  emphasized?: boolean;
+}) {
+  return (
+    <View style={styles.row}>
+      <Text
+        style={[
+          emphasized ? styles.rowLabelStrong : styles.rowLabel,
+          { color: emphasized ? theme.text : theme.textSecondary },
+        ]}
+      >
+        {label}
+      </Text>
+      <Text
+        style={[
+          emphasized ? styles.rowValueStrong : styles.rowValue,
+          { color: theme.text },
+        ]}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  scroll: { padding: Spacing.four, gap: Spacing.three },
+  section: { fontSize: 20, fontWeight: '800' },
+  inlineRow: { flexDirection: 'row', gap: Spacing.three },
+  inlineField: { flex: 1 },
+  notes: { minHeight: 80, textAlignVertical: 'top', paddingTop: Spacing.two },
+  block: { gap: Spacing.three, marginTop: Spacing.one },
+  rows: { gap: Spacing.two },
+  summary: { gap: Spacing.two, marginTop: Spacing.one },
+  row: { flexDirection: 'row', justifyContent: 'space-between' },
+  rowLabel: { fontSize: 15, fontWeight: '500' },
+  rowValue: { fontSize: 15, fontWeight: '700' },
+  rowLabelStrong: { fontSize: 17, fontWeight: '800' },
+  rowValueStrong: { fontSize: 18, fontWeight: '800' },
+  divider: { height: StyleSheet.hairlineWidth, marginVertical: Spacing.one },
+  error: { fontSize: 14, fontWeight: '600', textAlign: 'center' },
+  bar: {
+    paddingTop: Spacing.three,
+    paddingHorizontal: Spacing.four,
+    borderTopLeftRadius: Radii.xl,
+    borderTopRightRadius: Radii.xl,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+  },
+});

@@ -10,15 +10,15 @@ web-build/
 expo-env.d.ts
 
 # Native
+ios/
+android/
+.kotlin/
 *.orig.*
 *.jks
 *.p8
 *.p12
 *.key
 *.mobileprovision
-.kotlin/
-ios/
-android/
 
 # Metro
 .metro-health-check*
@@ -38,3 +38,9 @@ yarn-error.*
 
 # typescript
 *.tsbuildinfo
+
+example
+
+# generated native folders
+/ios
+/android

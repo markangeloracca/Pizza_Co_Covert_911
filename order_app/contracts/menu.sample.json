@@ -1,0 +1,58 @@
+{
+  "items": [
+    {
+      "id": "pizza_artisanal_pepperoni",
+      "name": "Artisanal Pepperoni",
+      "description": "Classic double-cup pepperoni with fresh basil.",
+      "priceCents": 1699,
+      "imageUrl": "https://images.unsplash.com/photo-1628840042765-356cda07504e?auto=format&fit=crop&w=480&q=70",
+      "rating": 4.8,
+      "tags": ["Signature", "Spicy"]
+    },
+    {
+      "id": "pizza_hawaiian_heat",
+      "name": "Hawaiian Heat",
+      "description": "Roasted pineapple, ham, and a subtle spice profile.",
+      "priceCents": 1549,
+      "imageUrl": "https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=480&q=70",
+      "rating": 4.5,
+      "tags": ["Sweet & Savory"]
+    },
+    {
+      "id": "pizza_garden_margherita",
+      "name": "Garden Margherita",
+      "description": "San Marzano tomato, fior di latte, and basil.",
+      "priceCents": 1399,
+      "imageUrl": "https://images.unsplash.com/photo-1574071318508-1cdbab80d002?auto=format&fit=crop&w=480&q=70",
+      "rating": 4.7,
+      "tags": ["Vegetarian", "Classic"]
+    },
+    {
+      "id": "pizza_smokehouse_bbq",
+      "name": "Smokehouse BBQ",
+      "description": "Slow-smoked brisket, red onion, and tangy BBQ glaze.",
+      "priceCents": 1799,
+      "imageUrl": "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=480&q=70",
+      "rating": 4.6,
+      "tags": ["Hearty"]
+    },
+    {
+      "id": "pizza_four_cheese",
+      "name": "Four Cheese Bianca",
+      "description": "Mozzarella, gorgonzola, parmesan, and ricotta.",
+      "priceCents": 1649,
+      "imageUrl": "https://images.unsplash.com/photo-1594007654729-407eedc4be65?auto=format&fit=crop&w=480&q=70",
+      "rating": 4.4,
+      "tags": ["Vegetarian", "Rich"]
+    }
+  ],
+  "modifiers": [
+    { "id": "addon_med_greens", "name": "Mediterranean Greens", "priceCents": 200, "kind": "addOn", "icon": "leaf.fill" },
+    { "id": "addon_mushrooms", "name": "Wild Mushrooms", "priceCents": 250, "kind": "addOn", "icon": "circle.hexagongrid.fill" },
+    { "id": "addon_olives", "name": "Kalamata Olives", "priceCents": 150, "kind": "addOn", "icon": "circle.circle.fill" },
+    { "id": "addon_chili", "name": "Chili Flakes", "priceCents": 50, "kind": "addOn", "icon": "flame.fill" },
+    { "id": "extra_ketchup", "name": "House Ketchup", "priceCents": 50, "kind": "extra", "icon": "drop.fill" },
+    { "id": "extra_utensils", "name": "Utensil Set (Silverware)", "priceCents": 150, "kind": "extra", "icon": "fork.knife" },
+    { "id": "extra_napkins", "name": "Extra Napkins", "priceCents": 50, "kind": "extra", "icon": "square.stack.3d.up.fill" }
+  ]
+}
