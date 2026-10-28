@@ -1,0 +1,93 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
+
+import { Button, Card, Icon } from '@/components/ui';
+import { FOOD_BLURHASH, Radii, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import type { MenuItem } from '@/types/menu';
+import { formatCents } from '@/utils/money';
+
+interface MenuItemCardProps {
+  item: MenuItem;
+  /** Open the customize screen for size / crust / add-ons. */
+  onOpen: (id: string) => void;
+}
+
+/**
+ * Menu list item. Kept lightweight (one image, no local state) so the
+ * FlashList stays smooth. Memoization is handled by the React Compiler.
+ *
+ * A pizza must be configured (size + crust) before it can be added, so the
+ * card routes into the customize screen rather than quick-adding.
+ */
+export function MenuItemCard({ item, onOpen }: MenuItemCardProps) {
+  const theme = useTheme();
+
+  return (
+    <Card style={styles.card}>
+      <Pressable
+        onPress={() => onOpen(item.id)}
+        accessibilityRole="button"
+        accessibilityLabel={`Customize ${item.name}`}
+        style={styles.body}
+      >
+        <Image
+          source={{ uri: item.imageUrl }}
+          placeholder={{ blurhash: FOOD_BLURHASH }}
+          contentFit="cover"
+          transition={220}
+          cachePolicy="memory-disk"
+          recyclingKey={item.id}
+          style={[styles.image, { backgroundColor: theme.backgroundElement }]}
+        />
+
+        <View style={styles.info}>
+          <Text style={[styles.name, { color: theme.text }]} numberOfLines={2}>
+            {item.name}
+          </Text>
+          <Text
+            style={[styles.desc, { color: theme.textSecondary }]}
+            numberOfLines={2}
+          >
+            {item.description}
+          </Text>
+          <Text style={[styles.price, { color: theme.text }]}>
+            {`From ${formatCents(item.basePriceCents)}`}
+          </Text>
+        </View>
+      </Pressable>
+
+      <View style={[styles.actions, { borderTopColor: theme.border }]}>
+        <Button size="sm" onPress={() => onOpen(item.id)} style={styles.addBtn}>
+          <Button.Icon>
+            <Icon name="slider.horizontal.3" size={15} color="onAccent" weight="bold" />
+          </Button.Icon>
+          <Button.Text>Choose options</Button.Text>
+        </Button>
+      </View>
+    </Card>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { marginBottom: Spacing.three },
+  body: { flexDirection: 'row', padding: Spacing.three, gap: Spacing.three },
+  image: {
+    width: 104,
+    height: 104,
+    borderRadius: Radii.lg,
+    borderCurve: 'continuous',
+  },
+  info: { flex: 1, gap: 6 },
+  name: { fontSize: 17, fontWeight: '800', lineHeight: 22 },
+  desc: { fontSize: 14, lineHeight: 19 },
+  price: { fontSize: 16, fontWeight: '800', marginTop: 'auto' },
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  addBtn: { flex: 1 },
+});

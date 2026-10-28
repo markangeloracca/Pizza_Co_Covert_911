@@ -1,0 +1,121 @@
+/**
+ * Service interfaces (ports).
+ *
+ * Screens and stores depend on these abstractions, never on a concrete class.
+ * `src/api/index.ts` wires the live Http* / Keycloak implementations; swapping
+ * one is a single-line change there, with no screen edits (DIP, see
+ * solid_refactoring_documentation.md).
+ *
+ * Boundary rules (CLAUDE.md): the app talks to order_service ONLY over REST
+ * through the gateway, and to Keycloak only for the token. It never touches
+ * Kafka and never calls another service directly.
+ */
+
+import type {
+  CancelledOrder,
+  OrderDraft,
+  OrderModification,
+  OrderSummary,
+  PlacedOrder,
+} from '@/types/order';
+import type { MenuItem, MenuOption } from '@/types/menu';
+
+/** The full catalog from `GET /menu`, split into its option groups. */
+export interface MenuCatalog {
+  items: MenuItem[];
+  sizes: MenuOption[];
+  crusts: MenuOption[];
+  /** Order-level add-ons (CreateOrderRequest.addOns). */
+  orderAddOns: MenuOption[];
+  /** Per-item add-ons (OrderItemRequest.addOns). */
+  itemAddOns: MenuOption[];
+  /** Per-item extras (OrderItemRequest.extras). */
+  itemExtras: MenuOption[];
+}
+
+export interface MenuService {
+  /** GET the live catalog. `signal` cancels on unmount. Public — no auth. */
+  getMenu(signal?: AbortSignal): Promise<MenuCatalog>;
+}
+
+/**
+ * The order lifecycle port.
+ *
+ * Identity is NOT passed here. The app sends only its Bearer token; the API
+ * gateway validates it and injects the verified `X-User-*` identity headers
+ * (id, name, phone, home address, emergency contact) from the JWT claims,
+ * stripping any client-supplied copies (keycloak_api_gateway_implementation_plan.md
+ * §6 Step 4). The backend scopes every read and enriches every write from that
+ * gateway-verified identity, so the app neither holds nor transmits it — which
+ * also keeps those details off the wire and out of the device's control.
+ */
+export interface OrderService {
+  /** POST /order — persisted + published by the backend on our behalf. */
+  placeOrder(draft: OrderDraft): Promise<PlacedOrder>;
+  /** GET /order-status?orderId= — neutral pizza progress. */
+  getOrderStatus(orderId: string): Promise<OrderSummary>;
+  /** GET /orders — the signed-in customer's history, newest first. */
+  listOrders(): Promise<OrderSummary[]>;
+  /** POST /order/{id}/modify — append add-ons / update instructions. */
+  modifyOrder(
+    orderId: string,
+    modification: OrderModification
+  ): Promise<OrderSummary>;
+  /**
+   * POST /order/{id}/cancel — `code` rides in `promoOrLoyaltyCode`. The app
+   * never interprets it: a genuine Safe PIN and the universal Duress PIN look
+   * identical here and return the same neutral result (covertness rule).
+   */
+  cancelOrder(orderId: string, code: string): Promise<CancelledOrder>;
+}
+
+/** Keycloak credentials — username (e.g. `customer1`), not necessarily email. */
+export interface AuthCredentials {
+  username: string;
+  password: string;
+}
+
+/** An authenticated session: identity claims + OIDC tokens. */
+export interface AuthSession {
+  /** Keycloak `preferred_username` — the backend's customer id. */
+  userId: string;
+  name: string;
+  email: string;
+  accessToken: string;
+  refreshToken: string;
+  /** Epoch ms when the access token expires. */
+  expiresAt: number;
+}
+
+export interface AuthService {
+  /** Password grant against Keycloak; returns tokens + identity claims. */
+  signIn(credentials: AuthCredentials): Promise<AuthSession>;
+  /** Exchange a refresh token for a fresh session. */
+  refresh(refreshToken: string): Promise<AuthSession>;
+}
+
+/**
+ * Identity verification (Stripe Identity) — a sign-up add-on that confirms the
+ * authenticated user is a real person with valid ID. Not wired to a backend
+ * route yet; the interface is kept so the onboarding flow is navigable and the
+ * real integration drops in later with no UI change.
+ */
+export type IdentityStatus =
+  | 'unstarted'
+  | 'requires_input'
+  | 'processing'
+  | 'verified'
+  | 'requires_action'
+  | 'canceled';
+
+export interface IdentitySession {
+  sessionId: string;
+  clientSecret: string;
+  status: IdentityStatus;
+}
+
+export interface IdentityService {
+  createSession(): Promise<IdentitySession>;
+  runVerification(sessionId: string): Promise<IdentityStatus>;
+  getStatus(sessionId: string): Promise<IdentityStatus>;
+}
