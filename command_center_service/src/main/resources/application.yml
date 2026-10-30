@@ -1,9 +1,16 @@
 server:
   port: ${SERVER_PORT:8084}
-
 spring:
   application:
     name: command_center_service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/command_center_db}
+    username: ${DB_USERNAME:pizzaco}
+    password: ${DB_PASSWORD:pizzaco}
+    driver-class-name: org.postgresql.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
@@ -23,14 +30,12 @@ spring:
       properties:
         enable.idempotence: true
         spring.json.add.type.headers: false
-
 eureka:
   client:
     service-url:
-      defaultZone: http://localhost:8761/eureka/  # Points to your Eureka Server
-    register-with-eureka: true  # Tells this app to register itself
-    fetch-registry: true        # Tells this app to pull the registry cache to find other services
-
+      defaultZone: http://localhost:8761/eureka/
+    register-with-eureka: true
+    fetch-registry: true
 app:
   kafka:
     topics:
@@ -39,7 +44,6 @@ app:
       responders-presence-updated: responders.presence-updated
       dispatches-assigned: dispatches.assigned
       dispatches-status-changed: dispatches.status-changed
-
 management:
   endpoints:
     web:
@@ -48,7 +52,6 @@ management:
   endpoint:
     health:
       show-details: always
-
 springdoc:
   api-docs:
     enabled: true

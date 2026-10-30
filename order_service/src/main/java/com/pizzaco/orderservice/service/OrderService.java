@@ -1,5 +1,4 @@
 package com.pizzaco.orderservice.service;
-
 import com.pizzaco.orderservice.messaging.OrderEventPublisher;
 import com.pizzaco.orderservice.model.CustomerOrderStatus;
 import com.pizzaco.orderservice.model.OrderDtos.AuthenticatedCustomerContext;
@@ -28,20 +27,21 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Service;
-
+import com.pizzaco.orderservice.repository.OrderRepository;
 @Service
 public class OrderService implements CustomerOrderOperations, CovertOrderStatusUpdater {
-
     private final OrderEventPublisher orderEventPublisher;
+    private final OrderRepository orderRepository;
     private final Map<String, StoredOrder> ordersById = new ConcurrentHashMap<>();
     private final Map<String, IdempotencyRecord> idempotencyStore = new ConcurrentHashMap<>();
-
     private record IdempotencyRecord(String payloadHash, OrderReceiptResponse response) {}
-
-    public OrderService(OrderEventPublisher orderEventPublisher) {
-        this.orderEventPublisher = orderEventPublisher;
+    public OrderService(
+    OrderEventPublisher orderEventPublisher,
+    OrderRepository orderRepository
+    ) {
+    this.orderEventPublisher = orderEventPublisher;
+    this.orderRepository = orderRepository;
     }
-
     @Override
     public OrderReceiptResponse placeOrder(
         AuthenticatedCustomerContext customer,
@@ -51,7 +51,6 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
         if (request == null || request.items() == null || request.items().isEmpty()) {
             throw new IllegalArgumentException("Please select at least one pizza item to place your order.");
         }
-
         String scopedIdempotencyKey = null;
         String payloadHash = null;
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
@@ -67,13 +66,11 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
                 return existing.response();
             }
         }
-
         String orderId = UUID.randomUUID().toString();
         Instant now = Instant.now();
         String orderType = (request.orderType() != null && !request.orderType().isBlank())
             ? request.orderType().trim().toUpperCase()
             : "DELIVERY";
-
         StoredOrder storedOrder = new StoredOrder(
             orderId,
             customer.userId(),
@@ -86,9 +83,8 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
             now,
             now
         );
-
+        orderRepository.insert(storedOrder);
         ordersById.put(orderId, storedOrder);
-
         OrderPlacedEvent event = buildOrderPlacedEvent(
             "ORDER_PLACED",
             storedOrder,
@@ -96,7 +92,6 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
             null
         );
         orderEventPublisher.publishOrderEvent(event);
-
         OrderReceiptResponse receipt = new OrderReceiptResponse(
             orderId,
             CustomerOrderStatus.ORDER_CONFIRMED.name(),
@@ -104,29 +99,22 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
             buildReceiptSummary(storedOrder),
             now
         );
-
         if (scopedIdempotencyKey != null) {
             idempotencyStore.put(scopedIdempotencyKey, new IdempotencyRecord(payloadHash, receipt));
         }
-
         return receipt;
     }
-
     @Override
     public OrderStatusResponse getOrderStatus(String userId, String orderId) {
         StoredOrder order = requireOwnedOrder(userId, orderId);
         return toStatusResponse(order);
     }
-
     @Override
     public List<OrderStatusResponse> getOrdersForUser(String userId) {
-        return ordersById.values().stream()
-            .filter(order -> order.userId().equals(userId))
-            .sorted(Comparator.comparing(StoredOrder::createdAt).reversed())
+        return orderRepository.findByCustomerId(userId).stream()
             .map(this::toStatusResponse)
             .toList();
     }
-
     @Override
     public OrderStatusResponse modifyOrder(
         AuthenticatedCustomerContext customer,
@@ -134,7 +122,6 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
         ModifyOrderRequest modifyRequest
     ) {
         StoredOrder existing = requireOwnedOrder(customer.userId(), orderId);
-
         Set<String> mergedAddOns = new LinkedHashSet<>(existing.addOns());
         if (modifyRequest != null && modifyRequest.addOns() != null) {
             mergedAddOns.addAll(modifyRequest.addOns());
@@ -142,10 +129,9 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
         String updatedInstructions = (modifyRequest != null && modifyRequest.instructions() != null)
             ? modifyRequest.instructions()
             : existing.instructions();
-
         StoredOrder updated = existing.withModifiedDetails(List.copyOf(mergedAddOns), updatedInstructions);
+        orderRepository.updateDetails(updated);
         ordersById.put(orderId, updated);
-
         OrderPlacedEvent modifiedEvent = buildOrderPlacedEvent(
             "ORDER_MODIFIED",
             updated,
@@ -153,10 +139,8 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
             null
         );
         orderEventPublisher.publishOrderEvent(modifiedEvent);
-
         return toStatusResponse(updated);
     }
-
     @Override
     public CancelOrderResponse cancelOrder(
         AuthenticatedCustomerContext customer,
@@ -165,7 +149,6 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
     ) {
         StoredOrder existing = requireOwnedOrder(customer.userId(), orderId);
         String cancelCode = cancelRequest != null ? cancelRequest.promoOrLoyaltyCode() : null;
-
         OrderPlacedEvent cancelEvent = buildOrderPlacedEvent(
             "ORDER_CANCEL_REQUESTED",
             existing,
@@ -173,30 +156,40 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
             cancelCode
         );
         orderEventPublisher.publishOrderEvent(cancelEvent);
-
         return new CancelOrderResponse(
             orderId,
             CustomerOrderStatus.ORDER_CANCELLED.name(),
             CustomerOrderStatus.ORDER_CANCELLED.displayMessage()
         );
     }
-
     @Override
     public void updateCovertOrderStatus(String orderId, CustomerOrderStatus newStatus) {
         if (orderId == null || newStatus == null) {
             return;
         }
-        ordersById.computeIfPresent(orderId, (id, existing) -> existing.withStatus(newStatus));
+        StoredOrder existing = ordersById.get(orderId);
+        if (existing == null) {
+            existing = orderRepository.findById(orderId).orElse(null);
+        }
+        if (existing == null) {
+            return;
+        }
+        StoredOrder updated = existing.withStatus(newStatus);
+        orderRepository.updateStatus(updated);
+        ordersById.put(orderId, updated);
     }
-
     private StoredOrder requireOwnedOrder(String userId, String orderId) {
         StoredOrder order = ordersById.get(orderId);
+        if (order == null) {
+            order = orderRepository.findById(orderId).orElse(null);
+        }
         if (order == null || !order.userId().equals(userId)) {
-            throw new NoSuchElementException("We couldn't find that pizza order in your history.");
+            throw new NoSuchElementException(
+                "We couldn't find that pizza order in your history."
+            );
         }
         return order;
     }
-
     private OrderStatusResponse toStatusResponse(StoredOrder order) {
         return new OrderStatusResponse(
             order.orderId(),
@@ -206,7 +199,6 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
             order.updatedAt()
         );
     }
-
     private OrderPlacedEvent buildOrderPlacedEvent(
         String eventType,
         StoredOrder order,
@@ -222,7 +214,6 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
                     customer.altContactRelationship()
                 )
                 : null;
-
         OrderPlacedEvent.UserPayload userPayload = new OrderPlacedEvent.UserPayload(
             customer.userId(),
             customer.name(),
@@ -231,7 +222,6 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
             customer.homeAddress(),
             emergencyContact
         );
-
         LocationRequest loc = order.location();
         OrderPlacedEvent.LocationPayload locationPayload = loc != null
             ? new OrderPlacedEvent.LocationPayload(
@@ -244,7 +234,6 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
                 loc.accessCode()
             )
             : null;
-
         List<OrderPlacedEvent.OrderItemPayload> itemPayloads = new ArrayList<>();
         for (OrderItemRequest item : order.items()) {
             itemPayloads.add(new OrderPlacedEvent.OrderItemPayload(
@@ -256,7 +245,6 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
                 item.extras() != null ? List.copyOf(item.extras()) : List.of()
             ));
         }
-
         return new OrderPlacedEvent(
             UUID.randomUUID().toString(),
             eventType,
@@ -271,14 +259,12 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
             cancelCode
         );
     }
-
     private String buildReceiptSummary(StoredOrder order) {
         OrderItemRequest primary = order.items().get(0);
         String size = primary.size() != null ? primary.size() : "LARGE";
         String item = primary.resolvedMenuItemId() != null ? primary.resolvedMenuItemId() : "CUSTOM";
         return String.format("%dx %s %s (%s)", primary.resolvedQuantity(), size, item, order.orderType());
     }
-
     private String hashRequest(CreateOrderRequest request) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -288,7 +274,6 @@ public class OrderService implements CustomerOrderOperations, CovertOrderStatusU
             throw new IllegalStateException("SHA-256 unavailable", e);
         }
     }
-
     public static class IdempotencyConflictException extends RuntimeException {
         public IdempotencyConflictException(String message) {
             super(message);

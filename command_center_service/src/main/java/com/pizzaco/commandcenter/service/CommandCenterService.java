@@ -1,5 +1,4 @@
 package com.pizzaco.commandcenter.service;
-
 import com.pizzaco.commandcenter.messaging.DispatchEventPublisher;
 import com.pizzaco.commandcenter.messaging.RealtimeEventBroadcaster;
 import com.pizzaco.commandcenter.model.DomainModels.DispatchAssignment;
@@ -36,77 +35,159 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-
+import com.pizzaco.commandcenter.repository.IncidentRepository;
+import com.pizzaco.commandcenter.repository.ResponderRepository;
+import com.pizzaco.commandcenter.repository.DispatchAssignmentRepository;
 @Service
 public class CommandCenterService implements
     IncidentEventProcessor,
     ResponderPresenceProcessor,
     DispatchStatusProcessor,
     DispatchOperations {
-
     private static final Logger log = LoggerFactory.getLogger(CommandCenterService.class);
     public static final String FLAG_COERCION_DURESS_ALERT = "COERCION_DURESS_ALERT";
-
     private final DispatchEventPublisher dispatchEventPublisher;
     private final ResponderMatchingStrategy responderMatchingStrategy;
     private final RealtimeEventBroadcaster realtimeBroadcaster;
-    private final Map<String, Incident> incidentsById = new ConcurrentHashMap<>();
-    private final Map<String, ResponderUnit> respondersById = new ConcurrentHashMap<>();
-    private final List<DispatchAssignment> assignmentHistory = new CopyOnWriteArrayList<>();
-
-    public CommandCenterService(DispatchEventPublisher dispatchEventPublisher) {
-        this(dispatchEventPublisher, new HaversineNearestResponderStrategy(), RealtimeEventBroadcaster.NO_OP);
+    private final IncidentRepository incidentRepository;
+    private final ResponderRepository responderRepository;
+    private final DispatchAssignmentRepository dispatchAssignmentRepository;
+    private final Map<String, Incident> incidentsById =
+        new ConcurrentHashMap<>();
+    private final Map<String, ResponderUnit> respondersById =
+        new ConcurrentHashMap<>();
+    private final List<DispatchAssignment> assignmentHistory =
+        new CopyOnWriteArrayList<>();
+    public CommandCenterService(
+        DispatchEventPublisher dispatchEventPublisher
+    ) {
+        this(
+            dispatchEventPublisher,
+            new HaversineNearestResponderStrategy(),
+            RealtimeEventBroadcaster.NO_OP,
+            null
+        );
     }
-
     public CommandCenterService(
         DispatchEventPublisher dispatchEventPublisher,
         ResponderMatchingStrategy responderMatchingStrategy
     ) {
-        this(dispatchEventPublisher, responderMatchingStrategy, RealtimeEventBroadcaster.NO_OP);
+        this(
+            dispatchEventPublisher,
+            responderMatchingStrategy,
+            RealtimeEventBroadcaster.NO_OP,
+            null
+        );
     }
-
-    @Autowired
     public CommandCenterService(
         DispatchEventPublisher dispatchEventPublisher,
         ResponderMatchingStrategy responderMatchingStrategy,
         RealtimeEventBroadcaster realtimeBroadcaster
     ) {
-        this.dispatchEventPublisher = dispatchEventPublisher;
-        this.responderMatchingStrategy = responderMatchingStrategy;
-        this.realtimeBroadcaster = realtimeBroadcaster != null ? realtimeBroadcaster : RealtimeEventBroadcaster.NO_OP;
+        this(
+            dispatchEventPublisher,
+            responderMatchingStrategy,
+            realtimeBroadcaster,
+            null
+        );
+    }
+    public CommandCenterService(
+        DispatchEventPublisher dispatchEventPublisher,
+        ResponderMatchingStrategy responderMatchingStrategy,
+        RealtimeEventBroadcaster realtimeBroadcaster,
+        IncidentRepository incidentRepository
+    ) {
+        this(
+            dispatchEventPublisher,
+            responderMatchingStrategy,
+            realtimeBroadcaster,
+            incidentRepository,
+            null
+        );
     }
 
-    /**
-     * Processes a decoded incident event from incidents.decoded.
-     */
+
+
+
+
+    public CommandCenterService(
+        DispatchEventPublisher dispatchEventPublisher,
+        ResponderMatchingStrategy responderMatchingStrategy,
+        RealtimeEventBroadcaster realtimeBroadcaster,
+        IncidentRepository incidentRepository,
+        ResponderRepository responderRepository
+    ) {
+        this(
+            dispatchEventPublisher,
+            responderMatchingStrategy,
+            realtimeBroadcaster,
+            incidentRepository,
+            responderRepository,
+            null
+        );
+    }
+    @Autowired
+    public CommandCenterService(
+        DispatchEventPublisher dispatchEventPublisher,
+        ResponderMatchingStrategy responderMatchingStrategy,
+        RealtimeEventBroadcaster realtimeBroadcaster,
+        IncidentRepository incidentRepository,
+        ResponderRepository responderRepository,
+        DispatchAssignmentRepository dispatchAssignmentRepository
+    ) {
+        this.dispatchEventPublisher = dispatchEventPublisher;
+        this.responderMatchingStrategy = responderMatchingStrategy;
+        this.realtimeBroadcaster =
+            realtimeBroadcaster != null
+                ? realtimeBroadcaster
+                : RealtimeEventBroadcaster.NO_OP;
+        this.incidentRepository = incidentRepository;
+        this.responderRepository = responderRepository;
+        this.dispatchAssignmentRepository = dispatchAssignmentRepository;
+        if (incidentRepository != null) {
+            for (Incident savedIncident : incidentRepository.findAll()) {
+                incidentsById.put(
+                    savedIncident.incidentId(),
+                    savedIncident
+                );
+            }
+        }
+        if (responderRepository != null) {
+            for (ResponderUnit savedResponder : responderRepository.findAll()) {
+                if (savedResponder.state() == ResponderState.OFF_DUTY) {
+                    respondersById.put(
+                        savedResponder.responderId(),
+                        savedResponder
+                    );
+                }
+            }
+        }
+        if (dispatchAssignmentRepository != null) {
+            assignmentHistory.addAll(
+                dispatchAssignmentRepository.findAll()
+            );
+        }
+    }
     @Override
     public synchronized Incident handleDecodedIncident(IncidentDecodedEvent decoded) {
         if (decoded == null) {
             throw new IllegalArgumentException("IncidentDecodedEvent must not be null");
         }
-
         IncidentCategory category = IncidentCategory.fromString(decoded.incidentCategory());
         PriorityLevel priority = PriorityLevel.fromString(decoded.priorityLevel());
         SuspectStatus suspectStatus = SuspectStatus.fromString(decoded.suspectStatus());
         IncidentStatus reportStatus = IncidentStatus.fromString(decoded.incidentStatus());
-
-        // Check if victim already has an open incident (per-user situation update / cancel / duress)
         Optional<Incident> existingOpenOpt = findOpenIncidentForVictim(decoded.victimId());
-
         if (reportStatus == IncidentStatus.CANCELLATION_REQUESTED && existingOpenOpt.isPresent()) {
             return handleVerifiedCancellation(existingOpenOpt.get());
         }
-
         if (existingOpenOpt.isPresent()) {
             return mergeSituationUpdate(existingOpenOpt.get(), decoded, category, priority, suspectStatus, reportStatus);
         }
-
-        // Create a new incident
         boolean hasUnrecognized = decoded.unrecognized() != null && !decoded.unrecognized().isEmpty();
         boolean needsReview = (category == IncidentCategory.UNCLASSIFIED_SILENT_ALARM)
             || hasUnrecognized
             || (reportStatus == IncidentStatus.COERCION_DURESS_ESCALATION);
-
         Set<String> flags = new LinkedHashSet<>();
         if (decoded.tacticalFlags() != null) {
             flags.addAll(decoded.tacticalFlags());
@@ -115,17 +196,14 @@ public class CommandCenterService implements
             priority = PriorityLevel.PRIORITY_1_CRITICAL_IMMEDIATE;
             flags.add(FLAG_COERCION_DURESS_ALERT);
         }
-
         List<String> notesHistory = new ArrayList<>();
         if (decoded.rawCovertNotes() != null && !decoded.rawCovertNotes().isBlank()) {
             notesHistory.add(decoded.rawCovertNotes().trim());
         }
-
         String incidentId = (decoded.incidentId() != null && !decoded.incidentId().isBlank())
             ? decoded.incidentId()
             : UUID.randomUUID().toString();
         Instant now = Instant.now();
-
         Incident initialIncident = new Incident(
             incidentId,
             decoded.sourceOrderId(),
@@ -155,30 +233,24 @@ public class CommandCenterService implements
             null,
             null
         );
-
         incidentsById.put(incidentId, initialIncident);
         logStructuredAlert(initialIncident);
-
-        // Attempt responder dispatch immediately (even if flagged NEEDS_REVIEW)
         Incident finalIncident = matchAndDispatch(initialIncident);
+        if (incidentRepository != null) {
+            incidentRepository.save(finalIncident);
+        }
         realtimeBroadcaster.broadcastIncidentCreated(finalIncident);
         return finalIncident;
     }
-
-    /**
-     * Upserts responder duty status and location from responders.presence-updated.
-     */
     @Override
     public synchronized ResponderUnit handleResponderPresence(ResponderPresenceEvent event) {
         if (event == null || event.responderId() == null || event.responderId().isBlank()) {
             throw new IllegalArgumentException("ResponderPresenceEvent must contain responderId");
         }
-
         String responderId = event.responderId().trim();
         ResponderUnit existing = respondersById.get(responderId);
         String rawStatus = event.status() != null ? event.status().trim().toUpperCase(Locale.ROOT) : "AVAILABLE";
         Instant now = Instant.now();
-
         if ("OFF_DUTY".equals(rawStatus)) {
             ResponderUnit offDutyUnit = new ResponderUnit(
                 responderId,
@@ -189,10 +261,11 @@ public class CommandCenterService implements
                 null,
                 now
             );
+            if (responderRepository != null) {
+                responderRepository.save(offDutyUnit);
+            }
             respondersById.put(responderId, offDutyUnit);
             realtimeBroadcaster.broadcastResponderUpdated(offDutyUnit);
-
-            // If responder held an active incident, flag it for operator review and re-dispatch
             if (existing != null && existing.assignedIncidentId() != null) {
                 Incident heldIncident = incidentsById.get(existing.assignedIncidentId());
                 if (heldIncident != null && heldIncident.state().isOpen()) {
@@ -207,20 +280,20 @@ public class CommandCenterService implements
                     );
                     incidentsById.put(flagged.incidentId(), flagged);
                     Incident reDispatched = matchAndDispatch(flagged);
+                    if (incidentRepository != null) {
+                        incidentRepository.save(reDispatched);
+                    }
                     realtimeBroadcaster.broadcastIncidentUpdated(reDispatched);
                 }
             }
             return offDutyUnit;
         }
-
-        // Preserve RESERVED or BUSY if responder is simply updating live GPS coordinates while on a call
         ResponderState nextState = ResponderState.AVAILABLE;
         String activeIncidentId = null;
         if (existing != null && (existing.state() == ResponderState.RESERVED || existing.state() == ResponderState.BUSY)) {
             nextState = existing.state();
             activeIncidentId = existing.assignedIncidentId();
         }
-
         ResponderUnit updatedUnit = new ResponderUnit(
             responderId,
             event.callsign() != null ? event.callsign() : (existing != null ? existing.callsign() : responderId),
@@ -230,19 +303,16 @@ public class CommandCenterService implements
             activeIncidentId,
             now
         );
+        if (responderRepository != null) {
+            responderRepository.save(updatedUnit);
+        }
         respondersById.put(responderId, updatedUnit);
         realtimeBroadcaster.broadcastResponderUpdated(updatedUnit);
-
         if (nextState == ResponderState.AVAILABLE) {
             dispatchWaitingIncidents();
         }
         return updatedUnit;
     }
-
-    /**
-     * Handles responder status changes from dispatches.status-changed
-     * (ACCEPTED, DECLINED, EN_ROUTE, ON_SCENE, RESOLVED).
-     */
     @Override
     public synchronized Incident handleDispatchStatusChanged(DispatchStatusChangedEvent event) {
         if (event == null || event.incidentId() == null) {
@@ -258,8 +328,7 @@ public class CommandCenterService implements
         String status = event.status() != null ? event.status().trim().toUpperCase(Locale.ROOT) : "";
         String responderId = event.responderId() != null ? event.responderId() : incident.assignedResponderId();
         Instant now = Instant.now();
-
-        return switch (status) {
+        Incident result = switch (status) {
             case "ACCEPTED" -> {
                 if (responderId != null) {
                     updateResponderState(responderId, ResponderState.BUSY, incident.incidentId(), event.lat(), event.lng());
@@ -360,8 +429,11 @@ public class CommandCenterService implements
             }
             default -> incident;
         };
+        if (incidentRepository != null && result != null) {
+            incidentRepository.save(result);
+        }
+        return result;
     }
-
     @Override
     public List<Incident> getIncidents(String stateFilter, String priorityFilter, Boolean needsReviewFilter) {
         return incidentsById.values().stream()
@@ -375,28 +447,32 @@ public class CommandCenterService implements
                 .thenComparing(Incident::createdAt, Comparator.reverseOrder()))
             .toList();
     }
-
     @Override
     public Incident getIncidentById(String incidentId) {
         Incident incident = incidentsById.get(incidentId);
+        if (incident == null && incidentRepository != null) {
+            incident = incidentRepository.findById(incidentId).orElse(null);
+            if (incident != null) {
+                incidentsById.put(incidentId, incident);
+            }
+        }
         if (incident == null) {
-            throw new NoSuchElementException("Incident not found: " + incidentId);
+            throw new NoSuchElementException(
+                "Incident not found: " + incidentId
+            );
         }
         return incident;
     }
-
     @Override
     public List<ResponderUnit> getResponders() {
         return respondersById.values().stream()
             .sorted(Comparator.comparing(ResponderUnit::responderId))
             .toList();
     }
-
     @Override
     public List<DispatchAssignment> getAssignments() {
         return List.copyOf(assignmentHistory);
     }
-
     @Override
     public synchronized Incident manualAssignResponder(String incidentId, String responderId) {
         Incident incident = getIncidentById(incidentId);
@@ -405,10 +481,12 @@ public class CommandCenterService implements
             throw new NoSuchElementException("Responder not found: " + responderId);
         }
         Incident dispatched = assignResponderToIncident(incident, responder);
+        if (incidentRepository != null) {
+            incidentRepository.save(dispatched);
+        }
         realtimeBroadcaster.broadcastIncidentUpdated(dispatched);
         return dispatched;
     }
-
     @Override
     public synchronized Incident triageOverride(String incidentId, TriageOverrideRequest request) {
         Incident existing = getIncidentById(incidentId);
@@ -434,7 +512,6 @@ public class CommandCenterService implements
         if (updatedState == IncidentState.NEEDS_REVIEW && !updatedNeedsReview) {
             updatedState = IncidentState.TRIAGED;
         }
-
         Incident updated = new Incident(
             existing.incidentId(), existing.sourceOrderId(), existing.victimId(),
             existing.victimName(), existing.victimPhone(), existing.homeAddress(),
@@ -447,14 +524,16 @@ public class CommandCenterService implements
             existing.onSceneAt(), existing.resolvedAt()
         );
         incidentsById.put(updated.incidentId(), updated);
-
-        Incident finalIncident = (updated.assignedResponderId() == null && updated.state().isOpen())
-            ? matchAndDispatch(updated)
-            : updated;
+        Incident finalIncident =
+            (updated.assignedResponderId() == null && updated.state().isOpen())
+                ? matchAndDispatch(updated)
+                : updated;
+        if (incidentRepository != null) {
+            incidentRepository.save(finalIncident);
+        }
         realtimeBroadcaster.broadcastIncidentUpdated(finalIncident);
         return finalIncident;
     }
-
     private Incident mergeSituationUpdate(
         Incident existing,
         IncidentDecodedEvent update,
@@ -534,18 +613,25 @@ public class CommandCenterService implements
         );
         incidentsById.put(merged.incidentId(), merged);
         logStructuredAlert(merged);
-
-        // If a responder is already assigned, republish dispatches.assigned with the updated flags/priority
         if (merged.assignedResponderId() != null) {
-            publishDispatchAssignment(merged, merged.assignedResponderId(), null);
+            if (incidentRepository != null) {
+                incidentRepository.save(merged);
+            }
+            publishDispatchAssignment(
+                merged,
+                merged.assignedResponderId(),
+                null
+            );
             realtimeBroadcaster.broadcastIncidentUpdated(merged);
             return merged;
         }
         Incident finalMerged = matchAndDispatch(merged);
+        if (incidentRepository != null) {
+            incidentRepository.save(finalMerged);
+        }
         realtimeBroadcaster.broadcastIncidentUpdated(finalMerged);
         return finalMerged;
     }
-
     private Incident handleVerifiedCancellation(Incident existing) {
         if (existing.assignedResponderId() != null) {
             updateResponderState(existing.assignedResponderId(), ResponderState.AVAILABLE, null, null, null);
@@ -563,11 +649,13 @@ public class CommandCenterService implements
             existing.enRouteAt(), existing.onSceneAt(), now
         );
         incidentsById.put(cancelled.incidentId(), cancelled);
+        if (incidentRepository != null) {
+            incidentRepository.save(cancelled);
+        }
         realtimeBroadcaster.broadcastIncidentUpdated(cancelled);
         dispatchWaitingIncidents();
         return cancelled;
     }
-
     private Incident matchAndDispatch(Incident incident) {
         Optional<ResponderUnit> matchedOpt = responderMatchingStrategy.selectResponder(incident, respondersById.values());
         if (matchedOpt.isEmpty()) {
@@ -671,10 +759,12 @@ public class CommandCenterService implements
             incident.dispatchedAt() != null ? incident.dispatchedAt() : now,
             now
         );
+        if (dispatchAssignmentRepository != null) {
+            dispatchAssignmentRepository.save(assignment);
+        }
         assignmentHistory.add(assignment);
         realtimeBroadcaster.broadcastDispatchAssigned(assignment);
     }
-
     private void dispatchWaitingIncidents() {
         List<Incident> waitingList = incidentsById.values().stream()
             .filter(inc -> inc.assignedResponderId() == null
@@ -685,15 +775,19 @@ public class CommandCenterService implements
                 .comparing((Incident inc) -> inc.priorityLevel().severityRank())
                 .thenComparing(Incident::createdAt))
             .toList();
-
         for (Incident waiting : waitingList) {
-            if (responderMatchingStrategy.selectResponder(waiting, respondersById.values()).isPresent()) {
+            if (responderMatchingStrategy.selectResponder(
+                    waiting,
+                    respondersById.values()
+                ).isPresent()) {
                 Incident dispatched = matchAndDispatch(waiting);
+                if (incidentRepository != null) {
+                    incidentRepository.save(dispatched);
+                }
                 realtimeBroadcaster.broadcastIncidentUpdated(dispatched);
             }
         }
     }
-
     private Optional<Incident> findOpenIncidentForVictim(String victimId) {
         if (victimId == null || victimId.isBlank()) {
             return Optional.empty();
@@ -702,7 +796,6 @@ public class CommandCenterService implements
             .filter(inc -> victimId.equals(inc.victimId()) && inc.state().isOpen())
             .findFirst();
     }
-
     private void updateResponderState(
         String responderId,
         ResponderState newState,
@@ -719,9 +812,11 @@ public class CommandCenterService implements
             assignedIncidentId,
             Instant.now()
         ));
+        if (responderRepository != null) {
+            responderRepository.save(updated);
+        }
         realtimeBroadcaster.broadcastResponderUpdated(updated);
     }
-
     private Incident copyIncidentWithState(
         Incident incident,
         IncidentState newState,
