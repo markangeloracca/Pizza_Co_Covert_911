@@ -1,12 +1,8 @@
 package com.pizzaco.commandcenter.model;
-
 import java.time.Instant;
 import java.util.List;
-
 public final class KafkaEvents {
-
     private KafkaEvents() {}
-
     public record IncidentDecodedEvent(
         String eventId,
         String eventType,
@@ -31,20 +27,17 @@ public final class KafkaEvents {
         String incidentStatus,
         Instant decodedAt
     ) {}
-
     public record EmergencyContact(
         String name,
         String phone,
         String relationship
     ) {}
-
     public record Coordinates(
         Double lat,
         Double lng,
         Double accuracyMeters,
         Instant capturedAt
     ) {}
-
     public record ResponderPresenceEvent(
         String eventId,
         String eventType,
@@ -55,7 +48,6 @@ public final class KafkaEvents {
         Double lat,
         Double lng
     ) {}
-
     public record DispatchStatusChangedEvent(
         String eventId,
         String eventType,
@@ -68,7 +60,6 @@ public final class KafkaEvents {
         Double lat,
         Double lng
     ) {}
-
     public record DispatchAssignedEvent(
         String eventId,
         String eventType,
@@ -83,13 +74,11 @@ public final class KafkaEvents {
         LocationPoint location,
         SubjectInfo subject
     ) {}
-
     public record LocationPoint(
         Double lat,
         Double lng,
         String fullAddress
     ) {}
-
     public record SubjectInfo(
         String victimId,
         String name,

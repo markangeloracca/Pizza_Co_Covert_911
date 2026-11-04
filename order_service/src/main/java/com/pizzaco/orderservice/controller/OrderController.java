@@ -1,5 +1,4 @@
 package com.pizzaco.orderservice.controller;
-
 import com.pizzaco.orderservice.model.OrderDtos.AuthenticatedCustomerContext;
 import com.pizzaco.orderservice.model.OrderDtos.CancelOrderRequest;
 import com.pizzaco.orderservice.model.OrderDtos.CancelOrderResponse;
@@ -21,18 +20,14 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "2. Customer Orders", description = "Place, track, modify, and cancel Pizza Co. customer orders")
 public class OrderController {
-
     private final CustomerOrderOperations customerOrderOperations;
-
     public OrderController(CustomerOrderOperations customerOrderOperations) {
         this.customerOrderOperations = customerOrderOperations;
     }
-
     @PostMapping("/order")
     @Operation(
         summary = "Place a new pizza order",
@@ -57,7 +52,6 @@ public class OrderController {
         OrderReceiptResponse response = customerOrderOperations.placeOrder(customer, idempotencyKey, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
-
     @GetMapping("/order-status")
     @Operation(
         summary = "Get status of a specific pizza order",
@@ -69,7 +63,6 @@ public class OrderController {
     ) {
         return customerOrderOperations.getOrderStatus(userId, orderId);
     }
-
     @GetMapping("/orders")
     @Operation(
         summary = "List order history for the signed-in customer",
@@ -80,7 +73,6 @@ public class OrderController {
     ) {
         return customerOrderOperations.getOrdersForUser(userId);
     }
-
     @PostMapping("/order/{orderId}/modify")
     @Operation(
         summary = "Modify an active order",
@@ -104,7 +96,6 @@ public class OrderController {
         );
         return customerOrderOperations.modifyOrder(customer, orderId, request);
     }
-
     @PostMapping("/order/{orderId}/cancel")
     @Operation(
         summary = "Cancel an active order",

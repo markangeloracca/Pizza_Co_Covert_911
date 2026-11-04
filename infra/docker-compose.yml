@@ -89,7 +89,7 @@ services:
     image: postgres:16-alpine
     container_name: pizza-co-postgres
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     environment:
       POSTGRES_USER: pizzaco
       POSTGRES_PASSWORD: pizzaco

@@ -1,5 +1,4 @@
 package com.pizzaco.commandcenter.controller;
-
 import com.pizzaco.commandcenter.model.DomainModels.DispatchAssignment;
 import com.pizzaco.commandcenter.model.DomainModels.Incident;
 import com.pizzaco.commandcenter.model.DomainModels.ManualAssignRequest;
@@ -21,19 +20,15 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
 @RestController
 @RequestMapping("/api/v1/dispatch")
 @CrossOrigin(origins = "*")
 @Tag(name = "Command Center Dispatch API", description = "Incident monitoring, triage overrides, responder status, and dispatch assignments")
 public class DispatchController {
-
     private final DispatchOperations dispatchOperations;
-
     public DispatchController(DispatchOperations dispatchOperations) {
         this.dispatchOperations = dispatchOperations;
     }
-
     @GetMapping("/incidents")
     @Operation(
         summary = "List decoded incidents",
@@ -50,7 +45,6 @@ public class DispatchController {
     ) {
         return dispatchOperations.getIncidents(state, priority, needsReview);
     }
-
     @GetMapping("/incidents/{incidentId}")
     @Operation(
         summary = "Get details of a single incident",
@@ -65,7 +59,6 @@ public class DispatchController {
     ) {
         return dispatchOperations.getIncidentById(incidentId);
     }
-
     @PostMapping("/incidents/{incidentId}/assign")
     @Operation(
         summary = "Manually assign a responder to an incident",
@@ -81,7 +74,6 @@ public class DispatchController {
     ) {
         return dispatchOperations.manualAssignResponder(incidentId, request.responderId());
     }
-
     @PatchMapping("/incidents/{incidentId}/triage")
     @Operation(
         summary = "Review or override triage classification on an incident",
@@ -97,7 +89,6 @@ public class DispatchController {
     ) {
         return dispatchOperations.triageOverride(incidentId, request);
     }
-
     @GetMapping("/responders")
     @Operation(
         summary = "List all field responders and their live status",
@@ -107,7 +98,6 @@ public class DispatchController {
     public List<ResponderUnit> getResponders() {
         return dispatchOperations.getResponders();
     }
-
     @GetMapping("/assignments")
     @Operation(
         summary = "List dispatch assignments and status history",

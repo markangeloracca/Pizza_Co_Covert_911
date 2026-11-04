@@ -1,15 +1,11 @@
 package com.pizzaco.commandcenter.model;
-
 import com.pizzaco.commandcenter.model.KafkaEvents.Coordinates;
 import com.pizzaco.commandcenter.model.KafkaEvents.EmergencyContact;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
-
 public final class DomainModels {
-
     private DomainModels() {}
-
     public record Incident(
         String incidentId,
         String sourceOrderId,
@@ -39,7 +35,6 @@ public final class DomainModels {
         Instant onSceneAt,
         Instant resolvedAt
     ) {}
-
     public record ResponderUnit(
         String responderId,
         String callsign,
@@ -49,7 +44,6 @@ public final class DomainModels {
         String assignedIncidentId,
         Instant updatedAt
     ) {}
-
     public record DispatchAssignment(
         String assignmentId,
         String incidentId,
@@ -63,11 +57,9 @@ public final class DomainModels {
         Instant assignedAt,
         Instant updatedAt
     ) {}
-
     public record ManualAssignRequest(
         String responderId
     ) {}
-
     public record TriageOverrideRequest(
         String incidentCategory,
         String priorityLevel,

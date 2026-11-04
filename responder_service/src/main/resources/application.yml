@@ -1,9 +1,16 @@
 server:
   port: ${SERVER_PORT:8086}
-
 spring:
   application:
     name: responder_service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/responder_db}
+    username: ${DB_USERNAME:pizzaco}
+    password: ${DB_PASSWORD:pizzaco}
+    driver-class-name: org.postgresql.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
@@ -16,8 +23,6 @@ spring:
         spring.json.add.type.headers: false
     consumer:
       group-id: responder-service-dispatch-group
-      # A new group starts at the newest dispatch: replaying old assignments would raise stale alerts on
-      # responders' devices. Once the group exists, Kafka's committed offsets take over.
       auto-offset-reset: latest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
@@ -28,16 +33,15 @@ spring:
 eureka:
   client:
     service-url:
-      defaultZone: http://localhost:8761/eureka/  # Points to your Eureka Server
-    register-with-eureka: true  # Tells this app to register itself
-    fetch-registry: true        # Tells this app to pull the registry cache to find other services
+      defaultZone: http://localhost:8761/eureka/
+    register-with-eureka: true
+    fetch-registry: true
 app:
   kafka:
     topics:
       responders-presence-updated: responders.presence-updated
       dispatches-assigned: dispatches.assigned
       dispatches-status-changed: dispatches.status-changed
-
 management:
   endpoints:
     web:
@@ -46,7 +50,6 @@ management:
   endpoint:
     health:
       show-details: always
-
 springdoc:
   api-docs:
     enabled: true

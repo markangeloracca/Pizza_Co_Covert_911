@@ -1,5 +1,4 @@
 package com.pizzaco.responder.service;
-
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -10,12 +9,10 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-
 import com.pizzaco.responder.messaging.DispatchStatusEventPublisher;
 import com.pizzaco.responder.messaging.ResponderPresenceEventPublisher;
 import com.pizzaco.responder.model.ResponderModels.DispatchAssignedEvent;
@@ -26,72 +23,98 @@ import com.pizzaco.responder.model.ResponderModels.ResponderDispatchView;
 import com.pizzaco.responder.model.ResponderModels.ResponderPresenceEvent;
 import com.pizzaco.responder.model.ResponderModels.ResponderPresenceRequest;
 import com.pizzaco.responder.model.ResponderModels.StatusChange;
-
-/**
- * Responder edge: keeps each responder's dispatch inbox (fed by dispatches.assigned), pushes changes to their
- * devices in real time, and relays their decisions and progress to the command center via
- * dispatches.status-changed. A responder can only act on their own dispatches, and only move them forward.
- * order_service follows the same two topics to keep the caller's pizza tracker in step. In-memory for now.
- */
+import com.pizzaco.responder.repository.ResponderDispatchRepository;
 @Service
 public class ResponderDispatchService implements ResponderDispatchOperations {
-
-    private static final Logger log = LoggerFactory.getLogger(ResponderDispatchService.class);
-
+    private static final Logger log =
+        LoggerFactory.getLogger(ResponderDispatchService.class);
     private final ResponderPresenceEventPublisher presencePublisher;
     private final DispatchStatusEventPublisher dispatchStatusPublisher;
     private final ResponderDispatchNotifier notifier;
-
-    /** Keyed by responderId + incidentId: a reassigned incident is a separate dispatch for each responder. */
-    private final Map<String, ResponderDispatch> dispatches = new ConcurrentHashMap<>();
-
+    private final ResponderDispatchRepository dispatchRepository;
+    private final Map<String, ResponderDispatch> dispatches =
+        new ConcurrentHashMap<>();
     private static final class ResponderDispatch {
         DispatchAssignedEvent assignment;
         DispatchLifecycle status;
         final List<StatusChange> history = new ArrayList<>();
         Instant receivedAt;
         Instant updatedAt;
-
         ResponderDispatchView view() {
             DispatchAssignedEvent a = assignment;
-            return new ResponderDispatchView(a.eventId(), a.eventType(), a.occurredAt(), a.incidentId(), a.orderId(),
-                a.responderId(), a.priorityLevel(), a.incidentCategory(), a.suspectStatus(),
-                a.tacticalFlags() != null ? List.copyOf(a.tacticalFlags()) : List.of(), a.location(), a.subject(),
-                status.name(), List.copyOf(history), receivedAt, updatedAt);
+            return new ResponderDispatchView(
+                a.eventId(),
+                a.eventType(),
+                a.occurredAt(),
+                a.incidentId(),
+                a.orderId(),
+                a.responderId(),
+                a.priorityLevel(),
+                a.incidentCategory(),
+                a.suspectStatus(),
+                a.tacticalFlags() != null
+                    ? List.copyOf(a.tacticalFlags())
+                    : List.of(),
+                a.location(),
+                a.subject(),
+                status.name(),
+                List.copyOf(history),
+                receivedAt,
+                updatedAt
+            );
         }
     }
-
-    @Autowired
     public ResponderDispatchService(
         ResponderPresenceEventPublisher presencePublisher,
         DispatchStatusEventPublisher dispatchStatusPublisher,
         ResponderDispatchNotifier notifier
     ) {
+        this(
+            presencePublisher,
+            dispatchStatusPublisher,
+            notifier,
+            null
+        );
+    }
+    @Autowired
+    public ResponderDispatchService(
+        ResponderPresenceEventPublisher presencePublisher,
+        DispatchStatusEventPublisher dispatchStatusPublisher,
+        ResponderDispatchNotifier notifier,
+        ResponderDispatchRepository dispatchRepository
+    ) {
         this.presencePublisher = presencePublisher;
         this.dispatchStatusPublisher = dispatchStatusPublisher;
         this.notifier = notifier;
+        this.dispatchRepository = dispatchRepository;
+        restoreDispatches();
     }
-
-    /**
-     * Convenience constructor when a unified publisher implements both segregated publisher interfaces.
-     */
-    public <P extends ResponderPresenceEventPublisher & DispatchStatusEventPublisher> ResponderDispatchService(
-        P unifiedPublisher
-    ) {
-        this(unifiedPublisher, unifiedPublisher, ResponderDispatchNotifier.NONE);
+    public <P extends ResponderPresenceEventPublisher
+        & DispatchStatusEventPublisher>
+    ResponderDispatchService(P unifiedPublisher) {
+        this(
+            unifiedPublisher,
+            unifiedPublisher,
+            ResponderDispatchNotifier.NONE
+        );
     }
-
     @Override
     public ResponderPresenceEvent updatePresence(
         String responderId,
         String callsign,
         ResponderPresenceRequest request
     ) {
-        String normalizedStatus = (request != null && request.status() != null && !request.status().isBlank())
-            ? request.status().trim().toUpperCase(Locale.ROOT)
-            : "AVAILABLE";
-        if (!normalizedStatus.equals("AVAILABLE") && !normalizedStatus.equals("OFF_DUTY")) {
-            throw new IllegalArgumentException("Duty status must be AVAILABLE or OFF_DUTY");
+        String normalizedStatus =
+            (request != null
+                && request.status() != null
+                && !request.status().isBlank())
+                ? request.status().trim().toUpperCase(Locale.ROOT)
+                : "AVAILABLE";
+        if (!normalizedStatus.equals("AVAILABLE")
+            && !normalizedStatus.equals("OFF_DUTY")) {
+            throw new IllegalArgumentException(
+                "Duty status must be AVAILABLE or OFF_DUTY"
+            );
         }
         ResponderPresenceEvent event = new ResponderPresenceEvent(
             UUID.randomUUID().toString(),
@@ -106,82 +129,123 @@ public class ResponderDispatchService implements ResponderDispatchOperations {
         presencePublisher.publishResponderPresence(event);
         return event;
     }
-
-    /**
-     * A new dispatch from the command center, or new information (flags, priority, location) on one the
-     * responder already has. If the incident moved to another responder, the previous one is told.
-     */
     @Override
-    public synchronized void recordAssignedDispatch(DispatchAssignedEvent assignedEvent) {
-        if (assignedEvent == null || assignedEvent.incidentId() == null || assignedEvent.responderId() == null) {
+    public synchronized void recordAssignedDispatch(
+        DispatchAssignedEvent assignedEvent
+    ) {
+        if (assignedEvent == null
+            || assignedEvent.incidentId() == null
+            || assignedEvent.responderId() == null) {
             return;
         }
         Instant now = Instant.now();
-
         for (ResponderDispatch other : dispatches.values()) {
-            if (other.assignment.incidentId().equals(assignedEvent.incidentId())
-                && !other.assignment.responderId().equals(assignedEvent.responderId())
+
+            if (other.assignment.incidentId()
+                    .equals(assignedEvent.incidentId())
+                && !other.assignment.responderId()
+                    .equals(assignedEvent.responderId())
                 && !other.status.isFinished()) {
-                moveTo(other, DispatchLifecycle.REASSIGNED, now);
+                moveTo(
+                    other,
+                    DispatchLifecycle.REASSIGNED,
+                    now
+                );
+                other.updatedAt = now;
+                saveDispatch(other);
                 notifier.dispatchRevoked(other.view());
-                log.info("Incident {} reassigned away from responder {}", assignedEvent.incidentId(),
-                    other.assignment.responderId());
+                log.info(
+                    "Incident {} reassigned away from responder {}",
+                    assignedEvent.incidentId(),
+                    other.assignment.responderId()
+                );
             }
         }
-
-        String key = key(assignedEvent.responderId(), assignedEvent.incidentId());
+        String key = key(
+            assignedEvent.responderId(),
+            assignedEvent.incidentId()
+        );
         ResponderDispatch existing = dispatches.get(key);
         if (existing != null && !existing.status.isFinished()) {
-            // Command center republished with updated details (e.g. the caller sent a follow-up order)
             existing.assignment = assignedEvent;
             existing.updatedAt = now;
+            saveDispatch(existing);
             notifier.dispatchUpdated(existing.view());
             return;
         }
-
         ResponderDispatch dispatch = new ResponderDispatch();
         dispatch.assignment = assignedEvent;
         dispatch.receivedAt = now;
-        moveTo(dispatch, DispatchLifecycle.DISPATCHED,
-            assignedEvent.occurredAt() != null ? assignedEvent.occurredAt() : now);
+        moveTo(
+            dispatch,
+            DispatchLifecycle.DISPATCHED,
+            assignedEvent.occurredAt() != null
+                ? assignedEvent.occurredAt()
+                : now
+        );
         dispatch.updatedAt = now;
+        saveDispatch(dispatch);
         dispatches.put(key, dispatch);
         notifier.dispatchAssigned(dispatch.view());
     }
-
     @Override
-    public List<ResponderDispatchView> getDispatchesForResponder(String responderId) {
+    public List<ResponderDispatchView> getDispatchesForResponder(
+        String responderId
+    ) {
         return dispatches.values().stream()
-            .filter(d -> d.assignment.responderId().equals(responderId))
-            .sorted(Comparator.comparing((ResponderDispatch d) -> d.status.isFinished())
-                .thenComparing(d -> d.receivedAt, Comparator.reverseOrder()))
+            .filter(
+                d -> d.assignment.responderId().equals(responderId)
+            )
+            .sorted(
+                Comparator
+                    .comparing(
+                        (ResponderDispatch d) ->
+                            d.status.isFinished()
+                    )
+                    .thenComparing(
+                        d -> d.receivedAt,
+                        Comparator.reverseOrder()
+                    )
+            )
             .map(ResponderDispatch::view)
             .toList();
     }
-
     @Override
     public DispatchStatusChangedEvent acceptDispatch(
         String responderId,
         String dispatchId,
         DispatchDecisionRequest request
     ) {
-        return transition(responderId, dispatchId, DispatchLifecycle.ACCEPTED, null,
-            request != null ? request.lat() : null, request != null ? request.lng() : null);
+        return transition(
+            responderId,
+            dispatchId,
+            DispatchLifecycle.ACCEPTED,
+            null,
+            request != null ? request.lat() : null,
+            request != null ? request.lng() : null
+        );
     }
-
     @Override
     public DispatchStatusChangedEvent declineDispatch(
         String responderId,
         String dispatchId,
         DispatchDecisionRequest request
     ) {
-        String reason = request != null && request.reason() != null && !request.reason().isBlank()
-            ? request.reason().trim()
-            : "DECLINED_BY_RESPONDER";
-        return transition(responderId, dispatchId, DispatchLifecycle.DECLINED, reason,
-            request != null ? request.lat() : null, request != null ? request.lng() : null);
+        String reason =
+            request != null
+                && request.reason() != null
+                && !request.reason().isBlank()
+                ? request.reason().trim()
+                : "DECLINED_BY_RESPONDER";
+        return transition(
+            responderId,
+            dispatchId,
+            DispatchLifecycle.DECLINED,
+            reason,
+            request != null ? request.lat() : null,
+            request != null ? request.lng() : null
+        );
     }
-
     @Override
     public DispatchStatusChangedEvent updateDispatchStatus(
         String responderId,
@@ -189,16 +253,23 @@ public class ResponderDispatchService implements ResponderDispatchOperations {
         DispatchStatusUpdateRequest request
     ) {
         if (request == null) {
-            throw new IllegalArgumentException("Dispatch status is required");
+            throw new IllegalArgumentException(
+                "Dispatch status is required"
+            );
         }
-        DispatchLifecycle next = DispatchLifecycle.fromResponderStatus(request.status());
-        return transition(responderId, dispatchId, next, null, request.lat(), request.lng());
+        DispatchLifecycle next =
+            DispatchLifecycle.fromResponderStatus(
+                request.status()
+            );
+        return transition(
+            responderId,
+            dispatchId,
+            next,
+            null,
+            request.lat(),
+            request.lng()
+        );
     }
-
-    /**
-     * Validates, relays to the command center, and only then records the new status, so the responder never
-     * sees a step as done that the command center didn't receive.
-     */
     private synchronized DispatchStatusChangedEvent transition(
         String responderId,
         String dispatchId,
@@ -207,42 +278,127 @@ public class ResponderDispatchService implements ResponderDispatchOperations {
         Double lat,
         Double lng
     ) {
-        ResponderDispatch dispatch = dispatchId == null ? null : dispatches.get(key(responderId, dispatchId));
+        ResponderDispatch dispatch =
+            dispatchId == null
+                ? null
+                : dispatches.get(
+                    key(responderId, dispatchId)
+                );
+
         if (dispatch == null) {
-            throw new NoSuchElementException("Dispatch not found");
+            throw new NoSuchElementException(
+                "Dispatch not found"
+            );
         }
         if (!dispatch.status.canMoveTo(next)) {
             throw new DispatchTransitionException(
-                "This dispatch is " + dispatch.status + " and can't be marked " + next + ".");
+                "This dispatch is "
+                    + dispatch.status
+                    + " and can't be marked "
+                    + next
+                    + "."
+            );
         }
-
         DispatchAssignedEvent assigned = dispatch.assignment;
-        DispatchStatusChangedEvent event = new DispatchStatusChangedEvent(
-            UUID.randomUUID().toString(),
-            "DISPATCH_STATUS_CHANGED",
-            Instant.now(),
-            assigned.incidentId(),
-            assigned.orderId(),
-            responderId,
-            next.name(),
-            reason,
-            lat,
-            lng
+        DispatchStatusChangedEvent event =
+            new DispatchStatusChangedEvent(
+                UUID.randomUUID().toString(),
+                "DISPATCH_STATUS_CHANGED",
+                Instant.now(),
+                assigned.incidentId(),
+                assigned.orderId(),
+                responderId,
+                next.name(),
+                reason,
+                lat,
+                lng
+            );
+        dispatchStatusPublisher.publishDispatchStatusChanged(
+            event
         );
-        dispatchStatusPublisher.publishDispatchStatusChanged(event);
-
-        moveTo(dispatch, next, event.occurredAt());
+        moveTo(
+            dispatch,
+            next,
+            event.occurredAt()
+        );
         dispatch.updatedAt = event.occurredAt();
+        saveDispatch(dispatch);
         notifier.dispatchUpdated(dispatch.view());
         return event;
     }
-
-    private void moveTo(ResponderDispatch dispatch, DispatchLifecycle status, Instant at) {
+    private void moveTo(
+        ResponderDispatch dispatch,
+        DispatchLifecycle status,
+        Instant at
+    ) {
         dispatch.status = status;
-        dispatch.history.add(new StatusChange(status.name(), at));
+        dispatch.history.add(
+            new StatusChange(
+                status.name(),
+                at
+            )
+        );
     }
-
-    private static String key(String responderId, String incidentId) {
-        return Objects.requireNonNull(responderId) + "|" + incidentId;
+    private void saveDispatch(ResponderDispatch dispatch) {
+        if (dispatchRepository != null) {
+            dispatchRepository.save(
+                dispatch.view()
+            );
+        }
+    }
+    private void restoreDispatches() {
+        if (dispatchRepository == null) {
+            return;
+        }
+        List<ResponderDispatchView> savedDispatches =
+            dispatchRepository.findAll();
+        for (ResponderDispatchView saved : savedDispatches) {
+            ResponderDispatch restored =
+                new ResponderDispatch();
+            restored.assignment = new DispatchAssignedEvent(
+                saved.eventId(),
+                saved.eventType(),
+                saved.occurredAt(),
+                saved.incidentId(),
+                saved.orderId(),
+                saved.responderId(),
+                saved.priorityLevel(),
+                saved.incidentCategory(),
+                saved.suspectStatus(),
+                saved.tacticalFlags(),
+                saved.location(),
+                saved.subject()
+            );
+            restored.status =
+                DispatchLifecycle.valueOf(
+                    saved.status()
+                );
+            if (saved.statusHistory() != null) {
+                restored.history.addAll(
+                    saved.statusHistory()
+                );
+            }
+            restored.receivedAt = saved.receivedAt();
+            restored.updatedAt = saved.updatedAt();
+            dispatches.put(
+                key(
+                    saved.responderId(),
+                    saved.incidentId()
+                ),
+                restored
+            );
+        }
+        log.info(
+            "Restored {} responder dispatches from PostgreSQL",
+            savedDispatches.size()
+        );
+    }
+    private static String key(
+        String responderId,
+        String incidentId
+    ) {
+        return Objects.requireNonNull(responderId)
+            + "|"
+            + incidentId;
     }
 }
