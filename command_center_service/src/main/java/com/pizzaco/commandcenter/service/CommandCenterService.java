@@ -344,6 +344,8 @@ public class CommandCenterService implements
                     incident.dispatchedAt(), now, incident.enRouteAt(), incident.onSceneAt(), incident.resolvedAt()
                 );
                 incidentsById.put(accepted.incidentId(), accepted);
+                log.info("Incident status updated incidentId={} responderId={} status=ACCEPTED -> state={}",
+                    accepted.incidentId(), responderId, accepted.state());
                 recordAssignmentEvent(accepted, responderId, "ACCEPTED", null, null);
                 realtimeBroadcaster.broadcastIncidentUpdated(accepted);
                 yield accepted;
@@ -366,6 +368,9 @@ public class CommandCenterService implements
                 incidentsById.put(released.incidentId(), released);
                 recordAssignmentEvent(released, responderId, "DECLINED", event.reason(), null);
                 Incident reassignedOrWaiting = matchAndDispatch(released);
+                log.info("Incident status updated incidentId={} declinedBy={} -> state={} assignedTo={}",
+                    reassignedOrWaiting.incidentId(), responderId, reassignedOrWaiting.state(),
+                    reassignedOrWaiting.assignedResponderId());
                 realtimeBroadcaster.broadcastIncidentUpdated(reassignedOrWaiting);
                 yield reassignedOrWaiting;
             }
@@ -384,6 +389,8 @@ public class CommandCenterService implements
                     incident.dispatchedAt(), incident.acceptedAt(), now, incident.onSceneAt(), incident.resolvedAt()
                 );
                 incidentsById.put(enRoute.incidentId(), enRoute);
+                log.info("Incident status updated incidentId={} responderId={} status=EN_ROUTE -> state={}",
+                    enRoute.incidentId(), responderId, enRoute.state());
                 recordAssignmentEvent(enRoute, responderId, "EN_ROUTE", null, null);
                 realtimeBroadcaster.broadcastIncidentUpdated(enRoute);
                 yield enRoute;
@@ -403,6 +410,8 @@ public class CommandCenterService implements
                     incident.dispatchedAt(), incident.acceptedAt(), incident.enRouteAt(), now, incident.resolvedAt()
                 );
                 incidentsById.put(onScene.incidentId(), onScene);
+                log.info("Incident status updated incidentId={} responderId={} status=ON_SCENE -> state={}",
+                    onScene.incidentId(), responderId, onScene.state());
                 recordAssignmentEvent(onScene, responderId, "ON_SCENE", null, null);
                 realtimeBroadcaster.broadcastIncidentUpdated(onScene);
                 yield onScene;
@@ -422,6 +431,8 @@ public class CommandCenterService implements
                     incident.dispatchedAt(), incident.acceptedAt(), incident.enRouteAt(), incident.onSceneAt(), now
                 );
                 incidentsById.put(resolved.incidentId(), resolved);
+                log.info("Incident status updated incidentId={} responderId={} status=RESOLVED -> state={}",
+                    resolved.incidentId(), responderId, resolved.state());
                 recordAssignmentEvent(resolved, responderId, "RESOLVED", null, null);
                 realtimeBroadcaster.broadcastIncidentUpdated(resolved);
                 dispatchWaitingIncidents();

@@ -42,6 +42,7 @@ public class SocketIoRealtimeBroadcaster implements RealtimeEventBroadcaster {
 
     private static final String RECORD_SEPARATOR = "\u001e";
     private static final long POLL_TIMEOUT_MS = 20_000L;
+    private static final Duration PING_INTERVAL = Duration.ofSeconds(15);
     private static final Duration SESSION_TTL = Duration.ofMinutes(2);
     private static final MediaType TEXT_PLAIN_UTF8 =
         new MediaType("text", "plain", StandardCharsets.UTF_8);
@@ -94,10 +95,17 @@ public class SocketIoRealtimeBroadcaster implements RealtimeEventBroadcaster {
         try {
             String jsonArray = objectMapper.writeValueAsString(List.of(eventName, payload));
             String packet = "42" + jsonArray;
+            int delivered = 0;
             for (ClientSession session : sessions.values()) {
-                session.enqueueOrFlush(packet);
+                if (session.enqueueIfConnected(packet)) {
+                    delivered++;
+                }
             }
-            log.debug("Broadcasted Socket.IO event={} to {} client(s)", eventName, sessions.size());
+            if (!EVENT_RESPONDER_UPDATED.equals(eventName)) {
+                log.info("Broadcasted Socket.IO event={} to {} connected client(s)", eventName, delivered);
+            } else {
+                log.debug("Broadcasted Socket.IO event={} to {} connected client(s)", eventName, delivered);
+            }
         } catch (JsonProcessingException e) {
             log.error("Failed to serialize Socket.IO event={}", eventName, e);
         }
@@ -168,7 +176,9 @@ public class SocketIoRealtimeBroadcaster implements RealtimeEventBroadcaster {
                 }
                 if (packet.startsWith("40")) {
                     // Socket.IO CONNECT to default namespace -> acknowledge with 40{"sid":"..."}
+                    session.markNamespaceConnected();
                     session.enqueueOrFlush("40{\"sid\":\"" + session.sid() + "\"}");
+                    log.info("Socket.IO client connected sid={} (active sessions={})", session.sid(), sessions.size());
                 } else if ("2".equals(packet)) {
                     // Client Engine.IO ping -> respond with Engine.IO pong (3)
                     session.enqueueOrFlush("3");
@@ -179,6 +189,7 @@ public class SocketIoRealtimeBroadcaster implements RealtimeEventBroadcaster {
                     // Client disconnect
                     sessions.remove(sid);
                     session.close();
+                    log.info("Socket.IO client disconnected sid={} (active sessions={})", sid, sessions.size());
                 }
             }
         }
@@ -210,7 +221,9 @@ public class SocketIoRealtimeBroadcaster implements RealtimeEventBroadcaster {
         private final String sid;
         private final Deque<String> outboundQueue = new ArrayDeque<>();
         private DeferredResult<ResponseEntity<String>> pendingPoll;
+        private volatile boolean namespaceConnected;
         private volatile Instant lastActiveAt = Instant.now();
+        private volatile Instant lastPingSentAt = Instant.now();
 
         ClientSession(String sid) {
             this.sid = sid;
@@ -226,6 +239,19 @@ public class SocketIoRealtimeBroadcaster implements RealtimeEventBroadcaster {
 
         void touch() {
             this.lastActiveAt = Instant.now();
+        }
+
+        synchronized void markNamespaceConnected() {
+            this.namespaceConnected = true;
+            touch();
+        }
+
+        synchronized boolean enqueueIfConnected(String packet) {
+            if (!namespaceConnected) {
+                return false;
+            }
+            enqueueOrFlush(packet);
+            return true;
         }
 
         synchronized void enqueueOrFlush(String packet) {
@@ -255,9 +281,10 @@ public class SocketIoRealtimeBroadcaster implements RealtimeEventBroadcaster {
                 this.pendingPoll = null;
             }
             if (!timedOutPoll.isSetOrExpired()) {
-                // Send Engine.IO ping ("2") on poll timeout to maintain heartbeat
-                String payload = outboundQueue.isEmpty() ? "2" : drainPackets();
-                timedOutPoll.setResult(textResponse(payload));
+                // Always include Engine.IO ping ("2") on poll timeout to maintain client heartbeat
+                lastPingSentAt = Instant.now();
+                outboundQueue.addFirst("2");
+                timedOutPoll.setResult(textResponse(drainPackets()));
             }
         }
 
@@ -270,9 +297,21 @@ public class SocketIoRealtimeBroadcaster implements RealtimeEventBroadcaster {
         }
 
         private String drainPackets() {
-            List<String> drained = new ArrayList<>(outboundQueue.size());
+            Instant now = Instant.now();
+            List<String> drained = new ArrayList<>(outboundQueue.size() + 1);
+            // Ensure Engine.IO v4 client receives a "2" ping packet at least every PING_INTERVAL
+            // even when frequent responder:updated messages complete polls before POLL_TIMEOUT_MS
+            if (Duration.between(lastPingSentAt, now).compareTo(PING_INTERVAL) >= 0
+                && !outboundQueue.contains("2")) {
+                drained.add("2");
+                lastPingSentAt = now;
+            }
             while (!outboundQueue.isEmpty()) {
-                drained.add(outboundQueue.pollFirst());
+                String next = outboundQueue.pollFirst();
+                if ("2".equals(next)) {
+                    lastPingSentAt = now;
+                }
+                drained.add(next);
             }
             return String.join(RECORD_SEPARATOR, drained);
         }

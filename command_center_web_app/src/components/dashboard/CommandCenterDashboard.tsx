@@ -161,13 +161,30 @@ export function CommandCenterDashboard() {
             : ""
         }`,
       })
+      setHighlightedId(incoming.incidentId)
     } else if (
+      existing.assignedResponderId !== incoming.assignedResponderId &&
+      incoming.assignedResponderId
+    ) {
+      toast.info(
+        `Incident ${incoming.incidentId} assigned to Unit ${incoming.assignedResponderId}`,
+        {
+          description: `${incoming.victimName} · ${incoming.fullAddress}`,
+        }
+      )
+      setHighlightedId(incoming.incidentId)
+    } else if (
+      existing.sourceOrderId !== incoming.sourceOrderId ||
       incoming.covertNotesHistory.length > existing.covertNotesHistory.length ||
-      incoming.tacticalFlags.length > existing.tacticalFlags.length
+      incoming.tacticalFlags.length > existing.tacticalFlags.length ||
+      existing.priorityLevel !== incoming.priorityLevel ||
+      existing.incidentCategory !== incoming.incidentCategory ||
+      existing.suspectStatus !== incoming.suspectStatus
     ) {
       toast.warning(`Situation Update (${incoming.incidentId})`, {
         description: `${incoming.victimName} · ${incoming.fullAddress}`,
       })
+      setHighlightedId(incoming.incidentId)
     }
 
     setIncidents((prev) => {

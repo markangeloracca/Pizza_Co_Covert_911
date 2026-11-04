@@ -1,5 +1,6 @@
 package com.pizzaco.apigateway.config;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Collections;
@@ -7,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.converter.Converter;
@@ -19,7 +21,14 @@ import org.springframework.security.config.annotation.web.reactive.EnableWebFlux
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.ReactiveJwtAuthenticationConverterAdapter;
 import org.springframework.security.web.server.SecurityWebFilterChain;
@@ -44,9 +53,9 @@ public class SecurityConfig {
         return http
             .csrf(ServerHttpSecurity.CsrfSpec::disable)
             .authorizeExchange(exchanges -> exchanges
-                // Preflight CORS & Actuator health
+                // Preflight CORS, Socket.IO transport & Actuator health
                 .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .pathMatchers("/actuator/**").permitAll()
+                .pathMatchers("/actuator/**", "/socket.io", "/socket.io/**").permitAll()
 
                 // Responder App Users (ROLE_RESPONDER) -> responder presence, dispatch inbox, live stream & status APIs
                 .pathMatchers("/api/v1/responders", "/api/v1/responders/**").hasAuthority("ROLE_RESPONDER")
@@ -64,6 +73,84 @@ public class SecurityConfig {
                         "This Pizza Co. rewards feature is not available for your account."))
             )
             .build();
+    }
+
+    /**
+     * Reactive JWT decoder that validates signatures against Keycloak's JWKS endpoint and accepts
+     * tokens issued for the {@code pizza-co} realm across localhost, 127.0.0.1, or LAN/Wi-Fi host IPs.
+     */
+    @Bean
+    public ReactiveJwtDecoder reactiveJwtDecoder(
+        @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri:http://localhost:8081/realms/pizza-co/protocol/openid-connect/certs}")
+        String jwkSetUri
+    ) {
+        NimbusReactiveJwtDecoder decoder = NimbusReactiveJwtDecoder.withJwkSetUri(jwkSetUri).build();
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+            new JwtTimestampValidator(),
+            new SameNetworkRealmIssuerValidator("/realms/pizza-co")
+        ));
+        return decoder;
+    }
+
+    /**
+     * Validates that the JWT {@code iss} claim targets the expected Keycloak realm path on either
+     * loopback or a private LAN / Wi-Fi network address.
+     */
+    static class SameNetworkRealmIssuerValidator implements OAuth2TokenValidator<Jwt> {
+        private static final OAuth2Error INVALID_ISSUER =
+            new OAuth2Error("invalid_token", "The iss claim is not a valid Pizza Co. realm issuer", null);
+
+        private final String expectedRealmPath;
+
+        SameNetworkRealmIssuerValidator(String expectedRealmPath) {
+            this.expectedRealmPath = expectedRealmPath;
+        }
+
+        @Override
+        public OAuth2TokenValidatorResult validate(Jwt jwt) {
+            String issuer = jwt.getClaimAsString("iss");
+            if (issuer == null || issuer.isBlank()) {
+                return OAuth2TokenValidatorResult.failure(INVALID_ISSUER);
+            }
+            try {
+                URI uri = URI.create(issuer.trim());
+                String scheme = uri.getScheme();
+                String host = uri.getHost();
+                String path = uri.getPath();
+                if (("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    && host != null
+                    && isAllowedNetworkHost(host)
+                    && expectedRealmPath.equals(path)) {
+                    return OAuth2TokenValidatorResult.success();
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Fall through to failure
+            }
+            return OAuth2TokenValidatorResult.failure(INVALID_ISSUER);
+        }
+
+        static boolean isAllowedNetworkHost(String host) {
+            String h = host.toLowerCase();
+            if ("localhost".equals(h) || "127.0.0.1".equals(h) || "::1".equals(h) || "[::1]".equals(h)
+                || "keycloak".equals(h) || h.endsWith(".local")) {
+                return true;
+            }
+            if (h.startsWith("10.") || h.startsWith("192.168.")) {
+                return true;
+            }
+            if (h.startsWith("172.")) {
+                String[] parts = h.split("\\.");
+                if (parts.length == 4) {
+                    try {
+                        int secondOctet = Integer.parseInt(parts[1]);
+                        return secondOctet >= 16 && secondOctet <= 31;
+                    } catch (NumberFormatException ignored) {
+                        return false;
+                    }
+                }
+            }
+            return false;
+        }
     }
 
     @Bean

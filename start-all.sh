@@ -314,6 +314,12 @@ start_all() {
   # 4. Start Spring Boot Microservices & API Gateway
   echo ""
   echo "[4/5] Starting Spring Boot Microservices & API Gateway..."
+  stop_process_by_pid_or_port "api-gateway" "8080"
+  stop_process_by_pid_or_port "responder_service" "8086"
+  stop_process_by_pid_or_port "command_center_service" "8084"
+  stop_process_by_pid_or_port "order_incident_adapter_service" "8083"
+  stop_process_by_pid_or_port "order_service" "8082"
+
   start_spring_service "order_service" "order_service" "8082"
   start_spring_service "order_incident_adapter_service" "order_incident_adapter_service" "8083"
   start_spring_service "command_center_service" "command_center_service" "8084" "-Dspring-boot.run.profiles=local"

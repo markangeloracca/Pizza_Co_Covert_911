@@ -32,7 +32,8 @@ export function useCommandCenterSocket({
 
     const socket: Socket = io(socketUrl, {
       path: "/socket.io",
-      transports: ["polling", "websocket"],
+      transports: ["polling"],
+      upgrade: false,
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 2000,
