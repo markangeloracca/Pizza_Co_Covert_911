@@ -22,6 +22,8 @@ export type { PickedLocation } from './LocationPicker';
 interface LocationPickerProps {
   onChange: (loc: PickedLocation) => void;
   initialRegion?: { latitude: number; longitude: number };
+  /** Accepted for parity with native; there is no map to recentre on web. */
+  focusPoint?: { latitude: number; longitude: number } | null;
 }
 
 export function LocationPicker({ onChange }: LocationPickerProps) {

@@ -76,18 +76,34 @@ export default function Checkout() {
     new Set()
   );
   const [picked, setPicked] = useState<PickedLocation | null>(null);
+  // A coordinate pushed down to the map so it can recentre the pin when the
+  // customer edits the address field by hand (field → map). A fresh object is
+  // set on every blur so the picker re-centres even on the same text.
+  const [focusPoint, setFocusPoint] =
+    useState<{ latitude: number; longitude: number } | null>(null);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // The picker reports a precise coordinate and (on native) a reverse-geocoded
-  // address. Keep the coordinate, and let the resolved address seed the field
-  // the first time — the customer can still edit it by hand afterwards.
+  // Map → field. The pin is the source of truth for the delivery point: keep
+  // the address field in step with wherever the map settles, so what the
+  // customer sees matches the coordinate that is actually sent. (On web the
+  // picker reports no address, so the typed field is left untouched.)
   const handlePicked = useCallback((loc: PickedLocation) => {
     setPicked(loc);
-    if (loc.address) {
-      setAddress((current) => (current.trim().length === 0 ? loc.address : current));
-    }
+    if (loc.address) setAddress(loc.address);
   }, []);
+
+  // Field → map. When the customer finishes editing the address, forward-
+  // geocode it and nudge the pin there; the picker then reverse-geocodes and
+  // reports back through handlePicked, keeping the point and label in step.
+  // (On-blur only, so typing never triggers geocoding or a pin jump mid-word,
+  // and there is no field↔pin feedback loop.)
+  const handleAddressBlur = useCallback(async () => {
+    const query = address.trim();
+    if (query.length < 5) return;
+    const fix = await geocodeAddress(query);
+    if (fix) setFocusPoint({ latitude: fix.latitude, longitude: fix.longitude });
+  }, [address]);
 
   // Order-level add-ons come from the catalog; ensure it is loaded.
   useEffect(() => {
@@ -170,6 +186,7 @@ export default function Checkout() {
           label="Delivery address"
           value={address}
           onChangeText={setAddress}
+          onBlur={handleAddressBlur}
           placeholder="123 Main St, Calgary, AB"
           autoCapitalize="words"
         />
@@ -192,7 +209,7 @@ export default function Checkout() {
           </View>
         </View>
 
-        <LocationPicker onChange={handlePicked} />
+        <LocationPicker onChange={handlePicked} focusPoint={focusPoint} />
 
         <TextField
           label="Notes for the kitchen (optional)"

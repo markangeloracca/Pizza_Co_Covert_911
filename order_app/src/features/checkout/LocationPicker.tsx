@@ -37,6 +37,12 @@ interface LocationPickerProps {
   onChange: (loc: PickedLocation) => void;
   /** Initial camera centre before a GPS fix (view only — never reported). */
   initialRegion?: { latitude: number; longitude: number };
+  /**
+   * External target to recentre the pin on (field → map). The parent sets a
+   * fresh object whenever the typed address resolves to a coordinate; the
+   * picker moves there and reports the settled point back via onChange.
+   */
+  focusPoint?: { latitude: number; longitude: number } | null;
 }
 
 /** Camera fallback only — Calgary city centre. NOT reported as a location. */
@@ -64,7 +70,7 @@ function formatAddress(a: Location.LocationGeocodedAddress | undefined): string 
   return line || a.name || '';
 }
 
-export function LocationPicker({ onChange, initialRegion }: LocationPickerProps) {
+export function LocationPicker({ onChange, initialRegion, focusPoint }: LocationPickerProps) {
   const theme = useTheme();
   const mapRef = useRef<MapRef | null>(null);
   const start = initialRegion ?? DEFAULT_REGION;
@@ -152,6 +158,24 @@ export function LocationPicker({ onChange, initialRegion }: LocationPickerProps)
     // Run once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Field → map: recentre the pin on a coordinate the parent resolved from the
+  // typed address, then reverse-geocode & report it so point and label agree.
+  useEffect(() => {
+    if (!focusPoint) return;
+    (async () => {
+      centreRef.current = { latitude: focusPoint.latitude, longitude: focusPoint.longitude };
+      accuracyRef.current = MANUAL_ACCURACY_M;
+      initializedRef.current = true;
+      await mapRef.current?.setCameraPosition({
+        coordinates: { latitude: focusPoint.latitude, longitude: focusPoint.longitude },
+        zoom: DEFAULT_ZOOM,
+      });
+      await resolveAndEmit();
+    })();
+    // Re-run only when the parent pushes a new target.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusPoint]);
 
   const cameraPosition = { coordinates: start, zoom: DEFAULT_ZOOM };
 

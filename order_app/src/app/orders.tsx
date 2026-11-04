@@ -67,6 +67,7 @@ export default function OrdersScreen() {
         renderItem={({ item }) => <OrderHistoryRow order={item} onOpen={openOrder} />}
         refreshing={refreshing}
         onRefresh={() => load(true)}
+        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{
           paddingTop: Spacing.four,
           paddingHorizontal: Spacing.four,
