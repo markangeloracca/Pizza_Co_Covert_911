@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { BellRing, LogOut, X } from 'lucide-react'
+import { Archive, BellRing, LogOut, X } from 'lucide-react'
 import { ConnectionBadge, DispatchCard, DispatchHistory, DutyPanel } from '@/components'
 import { unlockAlerts, useAlert, useDispatchFeed, useLocation, usePresence } from '@/hooks'
-import { ApiError, fetchDispatches, logout, reportStatus, updatePresence } from '@/services'
+import { ApiError, fetchDispatches, logout, logSessionLogout, reportStatus, updatePresence } from '@/services'
 import type { Coordinates, Dispatch, ResponderAction, ResponderSession } from '@/types'
+import { ArchivePage } from './ArchivePage'
 
 const DUTY_KEY = 'pizzaco.responder.onDuty'
 const LOCATION_KEY = 'pizzaco.responder.locationSource'
@@ -35,6 +36,7 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
   })
   const [locationSource, setLocationSource] = useState(() => readStored(LOCATION_KEY) ?? 'gps')
   const [banner, setBanner] = useState<{ kind: 'new' | 'revoked'; text: string } | null>(null)
+  const [showArchive, setShowArchive] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const [pickedLocation, setPickedLocation] = useState<Coordinates | null>(() => {
     try {
@@ -113,7 +115,12 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
   async function signOut() {
     if (onDuty) await updatePresence(false, location).catch(() => undefined)
     store(DUTY_KEY, 'false')
+    await logSessionLogout().catch(() => undefined) // best-effort, and must run before the token is cleared
     await logout()
+  }
+
+  if (showArchive) {
+    return <ArchivePage onClose={() => setShowArchive(false)} />
   }
 
   return (
@@ -126,6 +133,14 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
         </div>
         <div className="flex items-center gap-2">
           <ConnectionBadge state={streamState} />
+          <button
+            onClick={() => setShowArchive(true)}
+            title="Investigation archive"
+            className="rounded-full p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
+            aria-label="Open investigation archive"
+          >
+            <Archive className="h-5 w-5" />
+          </button>
           <button
             onClick={signOut}
             disabled={active.length > 0}

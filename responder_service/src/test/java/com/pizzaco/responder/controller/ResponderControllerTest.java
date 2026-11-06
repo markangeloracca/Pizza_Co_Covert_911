@@ -24,12 +24,15 @@ import com.pizzaco.responder.messaging.EventRelayException;
 import com.pizzaco.responder.messaging.ResponderKafkaProducer;
 import com.pizzaco.responder.messaging.ResponderNotificationHub;
 import com.pizzaco.responder.model.ResponderModels.DispatchAssignedEvent;
+import com.pizzaco.responder.repository.ResponderActivityLogRepository;
 import com.pizzaco.responder.repository.ResponderDispatchRepository;
+import com.pizzaco.responder.service.ResponderActivityLogger;
 import com.pizzaco.responder.service.ResponderDispatchService;
 @WebMvcTest(ResponderController.class)
 @Import({
     ResponderDispatchService.class,
-    ResponderNotificationHub.class
+    ResponderNotificationHub.class,
+    ResponderActivityLogger.class
 })
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class ResponderControllerTest {
@@ -45,6 +48,9 @@ class ResponderControllerTest {
 
     @MockitoBean
     private ResponderDispatchRepository dispatchRepository;
+
+    @MockitoBean
+    private ResponderActivityLogRepository activityLogRepository;
 
     @Test
     void liveStreamSendsASnapshotThenPushesNewDispatchesImmediately()

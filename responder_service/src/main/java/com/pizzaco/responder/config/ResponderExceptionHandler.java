@@ -1,6 +1,7 @@
 package com.pizzaco.responder.config;
 
 import com.pizzaco.responder.messaging.EventRelayException;
+import com.pizzaco.responder.service.ArchiveAccessDeniedException;
 import com.pizzaco.responder.service.DispatchTransitionException;
 import io.swagger.v3.oas.annotations.Hidden;
 import java.time.Instant;
@@ -30,6 +31,11 @@ public class ResponderExceptionHandler {
     @ExceptionHandler(DispatchTransitionException.class)
     public ResponseEntity<Map<String, Object>> handleTransition(DispatchTransitionException ex) {
         return buildNeutralError(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(ArchiveAccessDeniedException.class)
+    public ResponseEntity<Map<String, Object>> handleArchiveAccessDenied(ArchiveAccessDeniedException ex) {
+        return buildNeutralError(HttpStatus.FORBIDDEN, ex.getMessage());
     }
 
     @ExceptionHandler(EventRelayException.class)
