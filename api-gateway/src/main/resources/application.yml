@@ -89,6 +89,12 @@ spring:
           uri: ${RESPONDER_SERVICE_URL:http://localhost:8086}
           predicates:
             - Path=/api/v1/responders,/api/v1/responders/**
+
+        # Live Location Service (port 8087) - Customer Live Delivery / GPS Telemetry Endpoints
+        - id: live-location-service
+          uri: ${LIVE_LOCATION_SERVICE_URL:http://localhost:8087}
+          predicates:
+            - Path=/api/v1/locations,/api/v1/locations/**
 eureka:
   client:
     service-url:

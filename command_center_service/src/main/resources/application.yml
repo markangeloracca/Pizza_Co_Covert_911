@@ -42,6 +42,7 @@ app:
       incidents-decoded: incidents.decoded
       incidents-decoded-dlq: incidents.decoded.dlq
       responders-presence-updated: responders.presence-updated
+      callers-location-updated: callers.location-updated
       dispatches-assigned: dispatches.assigned
       dispatches-status-changed: dispatches.status-changed
 management:

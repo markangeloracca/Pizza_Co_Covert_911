@@ -8,6 +8,7 @@ import { orderService } from '@/api';
 import { Button, Card, Icon } from '@/components/ui';
 import { Radii, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useActiveOrderLocationStore } from '@/store/activeOrderLocation';
 import type { OrderSummary } from '@/types/order';
 
 /** Ordinary pizza-order progress. Never expose emergency terminology. */
@@ -94,6 +95,7 @@ export default function Confirmation() {
   }>();
 
   const normalizedOrderId = orderId?.trim();
+  const syncOrderStatus = useActiveOrderLocationStore((s) => s.syncOrderStatus);
 
   const [summary, setSummary] = useState<OrderSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -126,6 +128,7 @@ export default function Confirmation() {
         if (active) {
           setSummary(result);
           setStatusError(false);
+          syncOrderStatus(normalizedOrderId, result.status);
         }
       } catch {
         if (active) {

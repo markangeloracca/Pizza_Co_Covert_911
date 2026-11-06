@@ -67,6 +67,7 @@ services:
         create incidents.decoded
         create incidents.decoded.dlq
         create responders.presence-updated --config cleanup.policy=compact
+        create callers.location-updated --config cleanup.policy=compact
         create dispatches.assigned
         create dispatches.status-changed
         echo "Topics:"

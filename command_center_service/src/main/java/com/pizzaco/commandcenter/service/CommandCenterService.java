@@ -3,11 +3,15 @@ import com.pizzaco.commandcenter.messaging.DispatchEventPublisher;
 import com.pizzaco.commandcenter.messaging.RealtimeEventBroadcaster;
 import com.pizzaco.commandcenter.model.DomainModels.DispatchAssignment;
 import com.pizzaco.commandcenter.model.DomainModels.Incident;
+import com.pizzaco.commandcenter.model.DomainModels.IncidentLocationUpdatedPayload;
+import com.pizzaco.commandcenter.model.DomainModels.LocationBreadcrumb;
 import com.pizzaco.commandcenter.model.DomainModels.ResponderUnit;
 import com.pizzaco.commandcenter.model.DomainModels.TriageOverrideRequest;
 import com.pizzaco.commandcenter.model.IncidentCategory;
 import com.pizzaco.commandcenter.model.IncidentState;
 import com.pizzaco.commandcenter.model.IncidentStatus;
+import com.pizzaco.commandcenter.model.KafkaEvents.CallerCoordinates;
+import com.pizzaco.commandcenter.model.KafkaEvents.CallerLocationUpdatedEvent;
 import com.pizzaco.commandcenter.model.KafkaEvents.Coordinates;
 import com.pizzaco.commandcenter.model.KafkaEvents.DispatchAssignedEvent;
 import com.pizzaco.commandcenter.model.KafkaEvents.DispatchStatusChangedEvent;
@@ -43,9 +47,13 @@ public class CommandCenterService implements
     IncidentEventProcessor,
     ResponderPresenceProcessor,
     DispatchStatusProcessor,
+    CallerLocationProcessor,
     DispatchOperations {
     private static final Logger log = LoggerFactory.getLogger(CommandCenterService.class);
     public static final String FLAG_COERCION_DURESS_ALERT = "COERCION_DURESS_ALERT";
+    private static final int MAX_LOCATION_HISTORY_POINTS = 50;
+    private static final double MIN_BREADCRUMB_DISTANCE_KM = 0.005; // 5 meters
+    private static final double SIGNIFICANT_REDISPATCH_MOVEMENT_KM = 0.05; // 50 meters
     private final DispatchEventPublisher dispatchEventPublisher;
     private final ResponderMatchingStrategy responderMatchingStrategy;
     private final RealtimeEventBroadcaster realtimeBroadcaster;
@@ -341,7 +349,8 @@ public class CommandCenterService implements
                     incident.coordinates(), incident.fullAddress(), incident.covertNotesHistory(),
                     incident.latestReportStatus(), IncidentState.ACCEPTED, incident.needsOperatorReview(),
                     responderId, incident.declinedResponderIds(), incident.createdAt(), now,
-                    incident.dispatchedAt(), now, incident.enRouteAt(), incident.onSceneAt(), incident.resolvedAt()
+                    incident.dispatchedAt(), now, incident.enRouteAt(), incident.onSceneAt(),
+                    incident.resolvedAt(), incident.locationHistory()
                 );
                 incidentsById.put(accepted.incidentId(), accepted);
                 log.info("Incident status updated incidentId={} responderId={} status=ACCEPTED -> state={}",
@@ -386,7 +395,8 @@ public class CommandCenterService implements
                     incident.coordinates(), incident.fullAddress(), incident.covertNotesHistory(),
                     incident.latestReportStatus(), IncidentState.EN_ROUTE, incident.needsOperatorReview(),
                     responderId, incident.declinedResponderIds(), incident.createdAt(), now,
-                    incident.dispatchedAt(), incident.acceptedAt(), now, incident.onSceneAt(), incident.resolvedAt()
+                    incident.dispatchedAt(), incident.acceptedAt(), now, incident.onSceneAt(),
+                    incident.resolvedAt(), incident.locationHistory()
                 );
                 incidentsById.put(enRoute.incidentId(), enRoute);
                 log.info("Incident status updated incidentId={} responderId={} status=EN_ROUTE -> state={}",
@@ -407,7 +417,8 @@ public class CommandCenterService implements
                     incident.coordinates(), incident.fullAddress(), incident.covertNotesHistory(),
                     incident.latestReportStatus(), IncidentState.ON_SCENE, incident.needsOperatorReview(),
                     responderId, incident.declinedResponderIds(), incident.createdAt(), now,
-                    incident.dispatchedAt(), incident.acceptedAt(), incident.enRouteAt(), now, incident.resolvedAt()
+                    incident.dispatchedAt(), incident.acceptedAt(), incident.enRouteAt(), now,
+                    incident.resolvedAt(), incident.locationHistory()
                 );
                 incidentsById.put(onScene.incidentId(), onScene);
                 log.info("Incident status updated incidentId={} responderId={} status=ON_SCENE -> state={}",
@@ -428,7 +439,8 @@ public class CommandCenterService implements
                     incident.coordinates(), incident.fullAddress(), incident.covertNotesHistory(),
                     incident.latestReportStatus(), IncidentState.RESOLVED, false,
                     responderId, incident.declinedResponderIds(), incident.createdAt(), now,
-                    incident.dispatchedAt(), incident.acceptedAt(), incident.enRouteAt(), incident.onSceneAt(), now
+                    incident.dispatchedAt(), incident.acceptedAt(), incident.enRouteAt(), incident.onSceneAt(),
+                    now, incident.locationHistory()
                 );
                 incidentsById.put(resolved.incidentId(), resolved);
                 log.info("Incident status updated incidentId={} responderId={} status=RESOLVED -> state={}",
@@ -532,7 +544,7 @@ public class CommandCenterService implements
             updatedState, updatedNeedsReview, existing.assignedResponderId(),
             existing.declinedResponderIds(), existing.createdAt(), Instant.now(),
             existing.dispatchedAt(), existing.acceptedAt(), existing.enRouteAt(),
-            existing.onSceneAt(), existing.resolvedAt()
+            existing.onSceneAt(), existing.resolvedAt(), existing.locationHistory()
         );
         incidentsById.put(updated.incidentId(), updated);
         Incident finalIncident =
@@ -544,6 +556,136 @@ public class CommandCenterService implements
         }
         realtimeBroadcaster.broadcastIncidentUpdated(finalIncident);
         return finalIncident;
+    }
+
+    @Override
+    public synchronized Optional<Incident> handleCallerLocationUpdated(CallerLocationUpdatedEvent event) {
+        if (event == null || event.coordinates() == null) {
+            return Optional.empty();
+        }
+        CallerCoordinates callerCoords = event.coordinates();
+        if (callerCoords.lat() == null || callerCoords.lng() == null) {
+            return Optional.empty();
+        }
+
+        Optional<Incident> openOpt = findOpenIncidentForVictim(event.userId());
+        if (openOpt.isEmpty() && event.orderId() != null && !event.orderId().isBlank()) {
+            openOpt = incidentsById.values().stream()
+                .filter(inc -> inc.state().isOpen() && event.orderId().equals(inc.sourceOrderId()))
+                .findFirst();
+        }
+        if (openOpt.isEmpty()) {
+            return Optional.empty();
+        }
+
+        Incident existing = openOpt.get();
+        Instant now = Instant.now();
+        Instant capturedAt = callerCoords.capturedAt() != null ? callerCoords.capturedAt() : now;
+        Coordinates newCoordinates = new Coordinates(
+            callerCoords.lat(),
+            callerCoords.lng(),
+            callerCoords.accuracyMeters(),
+            capturedAt
+        );
+
+        List<LocationBreadcrumb> updatedHistory = appendBreadcrumbIfMoved(
+            existing.locationHistory(),
+            new LocationBreadcrumb(
+                callerCoords.lat(),
+                callerCoords.lng(),
+                callerCoords.accuracyMeters(),
+                capturedAt
+            )
+        );
+
+        double movedKm = (existing.coordinates() != null
+            && existing.coordinates().lat() != null
+            && existing.coordinates().lng() != null)
+            ? haversineDistanceKm(
+                existing.coordinates().lat(),
+                existing.coordinates().lng(),
+                callerCoords.lat(),
+                callerCoords.lng()
+            )
+            : Double.MAX_VALUE;
+
+        Incident updated = new Incident(
+            existing.incidentId(),
+            existing.sourceOrderId(),
+            existing.victimId(),
+            existing.victimName(),
+            existing.victimPhone(),
+            existing.homeAddress(),
+            existing.emergencyContact(),
+            existing.incidentCategory(),
+            existing.priorityLevel(),
+            existing.suspectStatus(),
+            existing.tacticalFlags(),
+            existing.unrecognized(),
+            newCoordinates,
+            existing.fullAddress(),
+            existing.covertNotesHistory(),
+            existing.latestReportStatus(),
+            existing.state(),
+            existing.needsOperatorReview(),
+            existing.assignedResponderId(),
+            existing.declinedResponderIds(),
+            existing.createdAt(),
+            now,
+            existing.dispatchedAt(),
+            existing.acceptedAt(),
+            existing.enRouteAt(),
+            existing.onSceneAt(),
+            existing.resolvedAt(),
+            updatedHistory
+        );
+
+        incidentsById.put(updated.incidentId(), updated);
+        if (incidentRepository != null) {
+            incidentRepository.save(updated);
+        }
+
+        if (updated.assignedResponderId() != null && movedKm >= SIGNIFICANT_REDISPATCH_MOVEMENT_KM) {
+            ResponderUnit assignedUnit = respondersById.get(updated.assignedResponderId());
+            Double distanceKm = assignedUnit != null
+                ? responderMatchingStrategy.computeDistanceKm(updated.coordinates(), assignedUnit)
+                : null;
+            publishDispatchAssignment(updated, updated.assignedResponderId(), distanceKm);
+        }
+
+        IncidentLocationUpdatedPayload locationPayload = new IncidentLocationUpdatedPayload(
+            updated.incidentId(),
+            updated.victimId(),
+            updated.sourceOrderId(),
+            updated.coordinates(),
+            updated.locationHistory(),
+            now
+        );
+        realtimeBroadcaster.broadcastIncidentLocationUpdated(locationPayload);
+        realtimeBroadcaster.broadcastIncidentUpdated(updated);
+        return Optional.of(updated);
+    }
+
+    private List<LocationBreadcrumb> appendBreadcrumbIfMoved(
+        List<LocationBreadcrumb> current,
+        LocationBreadcrumb candidate
+    ) {
+        List<LocationBreadcrumb> list = new ArrayList<>(current != null ? current : List.of());
+        if (!list.isEmpty()) {
+            LocationBreadcrumb last = list.get(list.size() - 1);
+            if (last.lat() != null && last.lng() != null && candidate.lat() != null && candidate.lng() != null) {
+                double distKm = haversineDistanceKm(last.lat(), last.lng(), candidate.lat(), candidate.lng());
+                if (distKm < MIN_BREADCRUMB_DISTANCE_KM) {
+                    list.set(list.size() - 1, candidate);
+                    return List.copyOf(list);
+                }
+            }
+        }
+        list.add(candidate);
+        if (list.size() > MAX_LOCATION_HISTORY_POINTS) {
+            list = new ArrayList<>(list.subList(list.size() - MAX_LOCATION_HISTORY_POINTS, list.size()));
+        }
+        return List.copyOf(list);
     }
     private Incident mergeSituationUpdate(
         Incident existing,
@@ -589,6 +731,18 @@ public class CommandCenterService implements
             : existing.suspectStatus();
 
         Coordinates effectiveCoords = update.coordinates() != null ? update.coordinates() : existing.coordinates();
+        List<LocationBreadcrumb> mergedHistory = existing.locationHistory();
+        if (update.coordinates() != null && update.coordinates().lat() != null && update.coordinates().lng() != null) {
+            mergedHistory = appendBreadcrumbIfMoved(
+                existing.locationHistory(),
+                new LocationBreadcrumb(
+                    update.coordinates().lat(),
+                    update.coordinates().lng(),
+                    update.coordinates().accuracyMeters(),
+                    update.coordinates().capturedAt() != null ? update.coordinates().capturedAt() : Instant.now()
+                )
+            );
+        }
         String effectiveAddress = (update.fullAddress() != null && !update.fullAddress().isBlank())
             ? update.fullAddress()
             : existing.fullAddress();
@@ -620,7 +774,8 @@ public class CommandCenterService implements
             existing.acceptedAt(),
             existing.enRouteAt(),
             existing.onSceneAt(),
-            existing.resolvedAt()
+            existing.resolvedAt(),
+            mergedHistory
         );
         incidentsById.put(merged.incidentId(), merged);
         logStructuredAlert(merged);
@@ -657,7 +812,7 @@ public class CommandCenterService implements
             IncidentStatus.CANCELLATION_REQUESTED, IncidentState.RESOLVED, false,
             existing.assignedResponderId(), existing.declinedResponderIds(),
             existing.createdAt(), now, existing.dispatchedAt(), existing.acceptedAt(),
-            existing.enRouteAt(), existing.onSceneAt(), now
+            existing.enRouteAt(), existing.onSceneAt(), now, existing.locationHistory()
         );
         incidentsById.put(cancelled.incidentId(), cancelled);
         if (incidentRepository != null) {
@@ -709,7 +864,7 @@ public class CommandCenterService implements
             incident.latestReportStatus(), IncidentState.DISPATCHED, incident.needsOperatorReview(),
             responder.responderId(), incident.declinedResponderIds(),
             incident.createdAt(), now, now, incident.acceptedAt(),
-            incident.enRouteAt(), incident.onSceneAt(), incident.resolvedAt()
+            incident.enRouteAt(), incident.onSceneAt(), incident.resolvedAt(), incident.locationHistory()
         );
         incidentsById.put(dispatched.incidentId(), dispatched);
 
@@ -844,7 +999,7 @@ public class CommandCenterService implements
             incident.latestReportStatus(), newState, needsReview, assignedResponderId,
             declinedResponderIds, incident.createdAt(), Instant.now(),
             incident.dispatchedAt(), incident.acceptedAt(), incident.enRouteAt(),
-            incident.onSceneAt(), incident.resolvedAt()
+            incident.onSceneAt(), incident.resolvedAt(), incident.locationHistory()
         );
     }
 

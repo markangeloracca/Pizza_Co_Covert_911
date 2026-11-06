@@ -104,12 +104,12 @@ remove_existing_containers() {
 }
 
 ensure_postgres_databases() {
-  echo "==> Ensuring PostgreSQL databases (keycloak_db, auth_db, order_db) exist..."
+  echo "==> Ensuring PostgreSQL databases (keycloak_db, auth_db, order_db, command_center_db, responder_db, live_location_db) exist..."
   until docker exec pizza-co-postgres pg_isready -U pizzaco -d postgres > /dev/null 2>&1; do
     sleep 1
   done
 
-  for db in keycloak_db auth_db order_db; do
+  for db in keycloak_db auth_db order_db command_center_db responder_db live_location_db; do
     docker exec pizza-co-postgres psql -U pizzaco -d postgres -tc \
       "SELECT 1 FROM pg_database WHERE datname = '${db}'" | grep -q 1 \
       || docker exec pizza-co-postgres psql -U pizzaco -d postgres -c "CREATE DATABASE ${db};" > /dev/null
@@ -222,6 +222,7 @@ stop_all() {
   stop_process_by_pid_or_port "responder_web_app" "5174"
   stop_process_by_pid_or_port "command_center_web_app" "5173"
   stop_process_by_pid_or_port "api-gateway" "8080"
+  stop_process_by_pid_or_port "live_location_service" "8087"
   stop_process_by_pid_or_port "responder_service" "8086"
   stop_process_by_pid_or_port "command_center_service" "8084"
   stop_process_by_pid_or_port "order_incident_adapter_service" "8083"
@@ -266,6 +267,7 @@ print_status() {
   check_row "Incident Adapter (+ Swagger)"   "8083"                   "http://localhost:8083/swagger-ui.html"
   check_row "Command Center Service"         "8084"                   "http://localhost:8084/actuator/health"
   check_row "Responder Service (+ Swagger)"  "8086"                   "http://localhost:8086/swagger-ui.html"
+  check_row "Live Location Service (+Swag)"  "8087"                   "http://localhost:8087/swagger-ui.html"
   check_row "Command Center Web App"         "5173"                   "http://localhost:5173"
   check_row "Responder Web App"              "5174"                   "http://localhost:5174"
   check_row "Order App (Expo Web/Metro)"     "${ORDER_APP_PORT:-8085}" "http://localhost:${ORDER_APP_PORT:-8085}"
@@ -315,6 +317,7 @@ start_all() {
   echo ""
   echo "[4/5] Starting Spring Boot Microservices & API Gateway..."
   stop_process_by_pid_or_port "api-gateway" "8080"
+  stop_process_by_pid_or_port "live_location_service" "8087"
   stop_process_by_pid_or_port "responder_service" "8086"
   stop_process_by_pid_or_port "command_center_service" "8084"
   stop_process_by_pid_or_port "order_incident_adapter_service" "8083"
@@ -324,12 +327,14 @@ start_all() {
   start_spring_service "order_incident_adapter_service" "order_incident_adapter_service" "8083"
   start_spring_service "command_center_service" "command_center_service" "8084" "-Dspring-boot.run.profiles=local"
   start_spring_service "responder_service" "responder_service" "8086"
+  start_spring_service "live_location_service" "live_location_service" "8087"
   start_spring_service "api-gateway" "api-gateway" "8080"
 
   wait_for_http "order_service" "http://localhost:8082/actuator/health" 90
   wait_for_http "order_incident_adapter_service" "http://localhost:8083/actuator/health" 90
   wait_for_http "command_center_service" "http://localhost:8084/actuator/health" 90
   wait_for_http "responder_service" "http://localhost:8086/actuator/health" 90
+  wait_for_http "live_location_service" "http://localhost:8087/actuator/health" 90
   wait_for_http "api-gateway" "http://localhost:8080/actuator/health" 90
 
   # 5. Start Frontend Applications

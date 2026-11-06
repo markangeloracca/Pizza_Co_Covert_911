@@ -41,6 +41,7 @@ import {
   type DispatchAssignment,
   type Incident,
   type IncidentCategory,
+  type IncidentLocationUpdatedEvent,
   type OperatorSession,
   type ResponderUnit,
   type TriageOverrideRequest,
@@ -220,8 +221,29 @@ export function CommandCenterDashboard() {
     []
   )
 
+  const handleIncidentLocationUpdated = useCallback(
+    (incoming: IncidentLocationUpdatedEvent) => {
+      setLiveBackend(true)
+      setIncidents((prev) =>
+        prev.map((inc) => {
+          if (inc.incidentId !== incoming.incidentId || inc.state === "RESOLVED") {
+            return inc
+          }
+          return {
+            ...inc,
+            coordinates: incoming.coordinates,
+            locationHistory: incoming.locationHistory,
+            updatedAt: incoming.updatedAt,
+          }
+        })
+      )
+    },
+    []
+  )
+
   const { socketConnected } = useCommandCenterSocket({
     onIncidentUpsert: handleIncidentUpsert,
+    onIncidentLocationUpdated: handleIncidentLocationUpdated,
     onResponderUpsert: handleResponderUpsert,
     onAssignmentAppended: handleAssignmentAppended,
   })
@@ -535,6 +557,7 @@ export function CommandCenterDashboard() {
         accuracyMeters: 5.2,
         capturedAt: nowIso,
       },
+      locationHistory: [],
       fullAddress:
         "820 17 Ave SW, Calgary, AB, Suite 202 (Side stairwell entrance)",
       covertNotesHistory: [

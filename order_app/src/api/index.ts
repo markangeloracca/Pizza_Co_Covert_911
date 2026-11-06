@@ -13,10 +13,12 @@
 import type {
   AuthService,
   IdentityService,
+  LiveLocationService,
   MenuService,
   OrderService,
 } from './types';
 import { HttpAuthService } from './http/HttpAuthService';
+import { HttpLiveLocationService } from './http/HttpLiveLocationService';
 import { HttpMenuService } from './http/HttpMenuService';
 import { HttpOrderService } from './http/HttpOrderService';
 import { MockIdentityService } from './mock/MockIdentityService';
@@ -24,6 +26,8 @@ import { MockIdentityService } from './mock/MockIdentityService';
 export const menuService: MenuService = new HttpMenuService();
 export const orderService: OrderService = new HttpOrderService();
 export const authService: AuthService = new HttpAuthService();
+export const liveLocationService: LiveLocationService =
+  new HttpLiveLocationService();
 
 // Stripe Identity — future sign-up add-on, not yet backed by a backend route.
 export const identityService: IdentityService = new MockIdentityService();
@@ -33,4 +37,6 @@ export type {
   OrderService,
   IdentityService,
   AuthService,
+  LiveLocationService,
+  LiveLocationPing,
 } from './types';

@@ -3,6 +3,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pizzaco.commandcenter.model.DomainModels.Incident;
+import com.pizzaco.commandcenter.model.DomainModels.LocationBreadcrumb;
 import com.pizzaco.commandcenter.model.IncidentCategory;
 import com.pizzaco.commandcenter.model.IncidentState;
 import com.pizzaco.commandcenter.model.IncidentStatus;
@@ -60,7 +61,8 @@ public class IncidentRepository {
                 accepted_at,
                 en_route_at,
                 on_scene_at,
-                resolved_at
+                resolved_at,
+                location_history
             )
             VALUES (
                 :incidentId,
@@ -89,7 +91,8 @@ public class IncidentRepository {
                 :acceptedAt,
                 :enRouteAt,
                 :onSceneAt,
-                :resolvedAt
+                :resolvedAt,
+                CAST(:locationHistory AS jsonb)
             )
             ON CONFLICT (incident_id)
             DO UPDATE SET
@@ -117,7 +120,8 @@ public class IncidentRepository {
                 accepted_at = EXCLUDED.accepted_at,
                 en_route_at = EXCLUDED.en_route_at,
                 on_scene_at = EXCLUDED.on_scene_at,
-                resolved_at = EXCLUDED.resolved_at
+                resolved_at = EXCLUDED.resolved_at,
+                location_history = EXCLUDED.location_history
             """;
         MapSqlParameterSource params = new MapSqlParameterSource()
             .addValue("incidentId", incident.incidentId())
@@ -162,7 +166,12 @@ public class IncidentRepository {
             .addValue("acceptedAt", toTimestamp(incident.acceptedAt()))
             .addValue("enRouteAt", toTimestamp(incident.enRouteAt()))
             .addValue("onSceneAt", toTimestamp(incident.onSceneAt()))
-            .addValue("resolvedAt", toTimestamp(incident.resolvedAt()));
+            .addValue("resolvedAt", toTimestamp(incident.resolvedAt()))
+            .addValue("locationHistory", toJson(
+                incident.locationHistory() != null
+                    ? incident.locationHistory()
+                    : List.of()
+            ));
         jdbc.update(sql, params);
     }
     public Optional<Incident> findById(String incidentId) {
@@ -211,6 +220,10 @@ public class IncidentRepository {
             rs.getString("declined_responder_ids"),
             new TypeReference<Set<String>>() {}
         );
+        List<LocationBreadcrumb> locationHistory = fromJson(
+            rs.getString("location_history"),
+            new TypeReference<List<LocationBreadcrumb>>() {}
+        );
         return new Incident(
             rs.getString("incident_id"),
             rs.getString("source_order_id"),
@@ -238,7 +251,8 @@ public class IncidentRepository {
             readInstant(rs, "accepted_at"),
             readInstant(rs, "en_route_at"),
             readInstant(rs, "on_scene_at"),
-            readInstant(rs, "resolved_at")
+            readInstant(rs, "resolved_at"),
+            locationHistory != null ? locationHistory : List.of()
         );
     }
     private String toJson(Object value) {

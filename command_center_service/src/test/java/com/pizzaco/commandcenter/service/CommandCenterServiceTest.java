@@ -13,9 +13,12 @@ import com.pizzaco.commandcenter.messaging.RealtimeEventBroadcaster;
 import com.pizzaco.commandcenter.messaging.SocketIoRealtimeBroadcaster;
 import com.pizzaco.commandcenter.model.DomainModels.DispatchAssignment;
 import com.pizzaco.commandcenter.model.DomainModels.Incident;
+import com.pizzaco.commandcenter.model.DomainModels.IncidentLocationUpdatedPayload;
 import com.pizzaco.commandcenter.model.DomainModels.ResponderUnit;
 import com.pizzaco.commandcenter.model.IncidentCategory;
 import com.pizzaco.commandcenter.model.IncidentState;
+import com.pizzaco.commandcenter.model.KafkaEvents.CallerCoordinates;
+import com.pizzaco.commandcenter.model.KafkaEvents.CallerLocationUpdatedEvent;
 import com.pizzaco.commandcenter.model.KafkaEvents.Coordinates;
 import com.pizzaco.commandcenter.model.KafkaEvents.DispatchAssignedEvent;
 import com.pizzaco.commandcenter.model.KafkaEvents.DispatchStatusChangedEvent;
@@ -248,6 +251,64 @@ class CommandCenterServiceTest {
         var eventResp = (org.springframework.http.ResponseEntity<String>) waitingPoll.getResult();
         assertThat(eventResp.getBody()).startsWith("42[\"incident:created\",");
         assertThat(eventResp.getBody()).contains("\"incidentId\":\"inc-500\"");
+    }
+
+    @Test
+    void updatesOpenIncidentLocationAndBreadcrumbHistoryWhileActiveAndIgnoresWhenResolved() {
+        commandCenterService.handleResponderPresence(new ResponderPresenceEvent(
+            "p-loc-1", "RESPONDER_PRESENCE_UPDATED", Instant.now(),
+            "responder-loc", "UNIT-301", "AVAILABLE", 51.0500, -114.0800
+        ));
+
+        Incident created = commandCenterService.handleDecodedIncident(sampleDecodedEvent(
+            "inc-600", "ord-600", "customer1",
+            "UNLAWFUL_CONFINEMENT_OR_STALKING", "PRIORITY_1_CRITICAL_IMMEDIATE",
+            "SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER",
+            List.of("SILENT_APPROACH_NO_SIRENS"), List.of(), "NEW_REPORT"
+        ));
+        assertThat(created.locationHistory()).hasSize(1);
+        assertThat(created.state()).isEqualTo(IncidentState.DISPATCHED);
+
+        // Caller moves ~250 meters north-east while incident is active
+        Instant fixTime = Instant.now();
+        var updatedOpt = commandCenterService.handleCallerLocationUpdated(new CallerLocationUpdatedEvent(
+            "loc-evt-1",
+            "callers.location-updated",
+            fixTime,
+            "customer1",
+            "ord-600",
+            new CallerCoordinates(51.0556, -114.0815, 4.2, 45.0, 1.5, fixTime)
+        ));
+
+        assertThat(updatedOpt).isPresent();
+        Incident updated = updatedOpt.get();
+        assertThat(updated.coordinates().lat()).isEqualTo(51.0556);
+        assertThat(updated.coordinates().lng()).isEqualTo(-114.0815);
+        assertThat(updated.locationHistory()).hasSize(2);
+
+        // Because movement >= 50m and a responder is assigned, dispatches.assigned is republished
+        verify(kafkaProducer, times(2)).publishDispatchAssigned(org.mockito.ArgumentMatchers.any());
+        verify(realtimeBroadcaster, times(1)).broadcastIncidentLocationUpdated(
+            org.mockito.ArgumentMatchers.any(IncidentLocationUpdatedPayload.class)
+        );
+
+        // Resolve the incident
+        commandCenterService.handleDispatchStatusChanged(new DispatchStatusChangedEvent(
+            "st-resolve-600", "DISPATCH_STATUS_CHANGED", Instant.now(),
+            "inc-600", "ord-600", "responder-loc", "RESOLVED", null, 51.0556, -114.0815
+        ));
+
+        // Any subsequent location update for the resolved incident is ignored
+        var afterResolvedOpt = commandCenterService.handleCallerLocationUpdated(new CallerLocationUpdatedEvent(
+            "loc-evt-2",
+            "callers.location-updated",
+            Instant.now(),
+            "customer1",
+            "ord-600",
+            new CallerCoordinates(51.0600, -114.0700, 5.0, null, null, Instant.now())
+        ));
+        assertThat(afterResolvedOpt).isEmpty();
+        assertThat(commandCenterService.getIncidentById("inc-600").coordinates().lat()).isEqualTo(51.0556);
     }
 
     private IncidentDecodedEvent sampleDecodedEvent(

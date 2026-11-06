@@ -24,6 +24,7 @@ import {
 import { Radii, Spacing } from '@/constants/theme';
 import { LocationPicker, type PickedLocation } from '@/features/checkout/LocationPicker';
 import { useTheme } from '@/hooks/use-theme';
+import { useActiveOrderLocationStore } from '@/store/activeOrderLocation';
 import { toOrderItems, useCartStore, useCartSubtotal } from '@/store/cart';
 import {
   resolveOptions,
@@ -63,6 +64,9 @@ export default function Checkout() {
   const clear = useCartStore((s) => s.clear);
   const subtotal = useCartSubtotal();
   const signedIn = useIsSignedIn();
+  const startTrackingOrder = useActiveOrderLocationStore(
+    (s) => s.startTrackingOrder
+  );
 
   const orderAddOns = useMenuOrderAddOns();
   const menuStatus = useMenuStore((s) => s.status);
@@ -154,6 +158,7 @@ export default function Checkout() {
         instructions: notes.trim(),
       };
       const placed = await orderService.placeOrder(draft);
+      startTrackingOrder(placed.orderId);
       clear();
       router.replace({
         pathname: '/confirmation',

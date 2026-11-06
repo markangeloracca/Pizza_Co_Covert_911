@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pizzaco.commandcenter.model.DomainModels.DispatchAssignment;
 import com.pizzaco.commandcenter.model.DomainModels.Incident;
+import com.pizzaco.commandcenter.model.DomainModels.IncidentLocationUpdatedPayload;
 import com.pizzaco.commandcenter.model.DomainModels.ResponderUnit;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -36,6 +37,7 @@ public class SocketIoRealtimeBroadcaster implements RealtimeEventBroadcaster {
 
     public static final String EVENT_INCIDENT_CREATED = "incident:created";
     public static final String EVENT_INCIDENT_UPDATED = "incident:updated";
+    public static final String EVENT_INCIDENT_LOCATION_UPDATED = "incident:location-updated";
     public static final String EVENT_RESPONDER_UPDATED = "responder:updated";
     public static final String EVENT_DISPATCH_ASSIGNED = "dispatch:assigned";
     public static final String EVENT_DISPATCH_STATUS_CHANGED = "dispatch:status-changed";
@@ -71,6 +73,14 @@ public class SocketIoRealtimeBroadcaster implements RealtimeEventBroadcaster {
     }
 
     @Override
+    public void broadcastIncidentLocationUpdated(IncidentLocationUpdatedPayload payload) {
+        if (payload == null) {
+            return;
+        }
+        emit(EVENT_INCIDENT_LOCATION_UPDATED, payload);
+    }
+
+    @Override
     public void broadcastResponderUpdated(ResponderUnit responder) {
         if (responder == null) {
             return;
@@ -101,7 +111,8 @@ public class SocketIoRealtimeBroadcaster implements RealtimeEventBroadcaster {
                     delivered++;
                 }
             }
-            if (!EVENT_RESPONDER_UPDATED.equals(eventName)) {
+            if (!EVENT_RESPONDER_UPDATED.equals(eventName)
+                && !EVENT_INCIDENT_LOCATION_UPDATED.equals(eventName)) {
                 log.info("Broadcasted Socket.IO event={} to {} connected client(s)", eventName, delivered);
             } else {
                 log.debug("Broadcasted Socket.IO event={} to {} connected client(s)", eventName, delivered);

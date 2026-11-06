@@ -81,6 +81,9 @@ const RESPONDERS_SOURCE = "responders-source"
 const RESPONDERS_LAYER = "responder-dots-layer"
 const ROUTES_SOURCE = "dispatch-routes-source"
 const ROUTES_LAYER = "dispatch-routes-layer"
+const CALLER_TRAILS_SOURCE = "caller-trails-source"
+const CALLER_TRAILS_LINE_LAYER = "caller-trails-line-layer"
+const CALLER_TRAILS_POINTS_LAYER = "caller-trails-points-layer"
 
 setWorkerUrl("/maplibre-gl-worker.mjs")
 
@@ -160,6 +163,50 @@ function toDispatchRouteFeatures(
   return { type: "FeatureCollection", features }
 }
 
+function toCallerTrailFeatures(
+  incidents: Incident[]
+): FeatureCollection<LineString | Point> {
+  const features: Feature<LineString | Point>[] = []
+
+  for (const inc of incidents) {
+    if (inc.state === "RESOLVED" || !inc.locationHistory || inc.locationHistory.length < 2) {
+      continue
+    }
+    const validPoints = inc.locationHistory.filter(
+      (pt) => pt.lat !== null && pt.lng !== null && Number.isFinite(pt.lat) && Number.isFinite(pt.lng)
+    )
+    if (validPoints.length < 2) continue
+
+    features.push({
+      type: "Feature",
+      geometry: {
+        type: "LineString",
+        coordinates: validPoints.map((pt) => [pt.lng, pt.lat]),
+      },
+      properties: {
+        incidentId: inc.incidentId,
+        priority: inc.priorityLevel,
+      },
+    })
+
+    for (const pt of validPoints) {
+      features.push({
+        type: "Feature",
+        geometry: {
+          type: "Point",
+          coordinates: [pt.lng, pt.lat],
+        },
+        properties: {
+          incidentId: inc.incidentId,
+          capturedAt: pt.capturedAt ?? "",
+        },
+      })
+    }
+  }
+
+  return { type: "FeatureCollection", features }
+}
+
 /** World polygon with Calgary's outer rings cut out: dims everything outside Calgary. */
 function outsideMask(boundary: BoundaryCollection): Feature<Polygon> {
   const holes: Position[][] = []
@@ -195,15 +242,10 @@ function fitPadding(panelOpen: boolean): {
   return { top: panelOpen ? 310 : 88, bottom: 48, left: 40, right: 40 }
 }
 
-function createIncidentPinElement(
-  incident: Incident,
-  index: number,
-  onSelect: (id: string) => void,
-  onHighlight?: (id: string | null) => void
-): HTMLButtonElement {
-  const el = document.createElement("button")
-  el.type = "button"
-  el.className = "cc-pin"
+function updateIncidentPinElement(
+  el: HTMLButtonElement,
+  incident: Incident
+): void {
   el.setAttribute("data-priority", incident.priorityLevel)
   const catLabel = CATEGORY_LABELS[incident.incidentCategory]?.shortLabel ?? "Incident"
   const prioLabel = PRIORITY_META[incident.priorityLevel]?.shortLabel ?? "P1"
@@ -211,7 +253,6 @@ function createIncidentPinElement(
     "aria-label",
     `${prioLabel}: ${catLabel} at ${incident.fullAddress}. Click to open triage & dispatch details.`
   )
-  el.style.setProperty("--cc-delay", `${(index % 8) * 90}ms`)
 
   const isDuress =
     incident.latestReportStatus === "COERCION_DURESS_ESCALATION" ||
@@ -231,6 +272,19 @@ function createIncidentPinElement(
         }
       </svg>
     </span>`
+}
+
+function createIncidentPinElement(
+  incident: Incident,
+  index: number,
+  onSelect: (id: string) => void,
+  onHighlight?: (id: string | null) => void
+): HTMLButtonElement {
+  const el = document.createElement("button")
+  el.type = "button"
+  el.className = "cc-pin"
+  el.style.setProperty("--cc-delay", `${(index % 8) * 90}ms`)
+  updateIncidentPinElement(el, incident)
 
   el.addEventListener("click", (ev) => {
     ev.stopPropagation()
@@ -359,6 +413,42 @@ export function DispatchMap({
         }
       }
 
+      if (!map.getSource(CALLER_TRAILS_SOURCE)) {
+        map.addSource(CALLER_TRAILS_SOURCE, {
+          type: "geojson",
+          data: toCallerTrailFeatures(incidentsRef.current),
+        })
+      }
+      if (!map.getLayer(CALLER_TRAILS_LINE_LAYER)) {
+        map.addLayer({
+          id: CALLER_TRAILS_LINE_LAYER,
+          type: "line",
+          source: CALLER_TRAILS_SOURCE,
+          filter: ["==", ["geometry-type"], "LineString"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#fbbf24",
+            "line-width": 2.5,
+            "line-dasharray": [1.5, 2],
+            "line-opacity": 0.9,
+          },
+        })
+      }
+      if (!map.getLayer(CALLER_TRAILS_POINTS_LAYER)) {
+        map.addLayer({
+          id: CALLER_TRAILS_POINTS_LAYER,
+          type: "circle",
+          source: CALLER_TRAILS_SOURCE,
+          filter: ["==", ["geometry-type"], "Point"],
+          paint: {
+            "circle-color": "#fbbf24",
+            "circle-radius": 3.5,
+            "circle-stroke-color": t.responderStroke,
+            "circle-stroke-width": 1.25,
+          },
+        })
+      }
+
       if (!map.getSource(ROUTES_SOURCE)) {
         map.addSource(ROUTES_SOURCE, {
           type: "geojson",
@@ -477,7 +567,7 @@ export function DispatchMap({
     map.setStyle(style, { diff: false })
   }, [theme])
 
-  // --- Sync Responder GeoJSON & Dispatch Route Lines ---
+  // --- Sync Responder GeoJSON, Caller Trail Breadcrumbs & Dispatch Route Lines ---
   useEffect(() => {
     const map = mapRef.current
     if (!ready || !map) return
@@ -487,15 +577,16 @@ export function DispatchMap({
     ;(map.getSource(ROUTES_SOURCE) as GeoJSONSource | undefined)?.setData(
       toDispatchRouteFeatures(incidents, responders)
     )
+    ;(map.getSource(CALLER_TRAILS_SOURCE) as GeoJSONSource | undefined)?.setData(
+      toCallerTrailFeatures(incidents)
+    )
   }, [responders, incidents, ready])
 
-  // --- Render HTML Incident Pins (.cc-pin) ---
+  // --- Render & Smoothly Update HTML Incident Pins (.cc-pin) ---
   useEffect(() => {
     const map = mapRef.current
     if (!ready || !map) return
     const markers = markersRef.current
-    markers.forEach((m) => m.remove())
-    markers.clear()
 
     const mappableIncidents = incidents.filter(
       (inc) =>
@@ -503,21 +594,35 @@ export function DispatchMap({
         inc.coordinates.lat !== null &&
         inc.coordinates.lng !== null
     )
-    if (!mappableIncidents.length) return
+    const activeIds = new Set(mappableIncidents.map((inc) => inc.incidentId))
+
+    markers.forEach((marker, id) => {
+      if (!activeIds.has(id)) {
+        marker.remove()
+        markers.delete(id)
+      }
+    })
 
     mappableIncidents.forEach((inc, idx) => {
-      const el = createIncidentPinElement(
-        inc,
-        idx,
-        (id) => onSelectRef.current(id),
-        (id) => onHighlightRef.current?.(id)
-      )
-      markers.set(
-        inc.incidentId,
-        new Marker({ element: el, anchor: "bottom" })
-          .setLngLat([inc.coordinates!.lng, inc.coordinates!.lat])
-          .addTo(map)
-      )
+      const existing = markers.get(inc.incidentId)
+      if (existing) {
+        existing.setLngLat([inc.coordinates!.lng, inc.coordinates!.lat])
+        const el = existing.getElement() as HTMLButtonElement
+        updateIncidentPinElement(el, inc)
+      } else {
+        const el = createIncidentPinElement(
+          inc,
+          idx,
+          (id) => onSelectRef.current(id),
+          (id) => onHighlightRef.current?.(id)
+        )
+        markers.set(
+          inc.incidentId,
+          new Marker({ element: el, anchor: "bottom" })
+            .setLngLat([inc.coordinates!.lng, inc.coordinates!.lat])
+            .addTo(map)
+        )
+      }
     })
   }, [incidents, ready])
 
@@ -638,6 +743,13 @@ export function DispatchMap({
         <span className="flex items-center gap-2">
           <span className="ml-1 size-2.5 rounded-full bg-sky-400 ring-2 ring-zinc-900" aria-hidden />
           <span>Responder (Busy / En Route)</span>
+        </span>
+        <span className="flex items-center gap-2">
+          <span
+            className="h-[2.5px] w-5 border-b-2 border-dashed border-amber-400"
+            aria-hidden
+          />
+          <span>Caller Live GPS Trail</span>
         </span>
       </div>
     </div>

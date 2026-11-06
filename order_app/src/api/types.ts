@@ -119,3 +119,22 @@ export interface IdentityService {
   runVerification(sessionId: string): Promise<IdentityStatus>;
   getStatus(sessionId: string): Promise<IdentityStatus>;
 }
+
+/**
+ * Delivery coordinate update sent while an order is active.
+ * Routed via api-gateway to live_location_service (`POST /api/v1/locations/ping`).
+ */
+export interface LiveLocationPing {
+  orderId: string;
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+  heading?: number | null;
+  speed?: number | null;
+  capturedAt: string;
+}
+
+export interface LiveLocationService {
+  /** Quietly sends a delivery coordinate update; never throws to UI. */
+  sendLocationPing(ping: LiveLocationPing, signal?: AbortSignal): Promise<void>;
+}

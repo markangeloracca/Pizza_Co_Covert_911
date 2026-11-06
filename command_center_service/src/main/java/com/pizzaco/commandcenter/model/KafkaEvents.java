@@ -38,6 +38,22 @@ public final class KafkaEvents {
         Double accuracyMeters,
         Instant capturedAt
     ) {}
+    public record CallerCoordinates(
+        Double lat,
+        Double lng,
+        Double accuracyMeters,
+        Double headingDegrees,
+        Double speedMetersPerSecond,
+        Instant capturedAt
+    ) {}
+    public record CallerLocationUpdatedEvent(
+        String eventId,
+        String eventType,
+        Instant occurredAt,
+        String userId,
+        String orderId,
+        CallerCoordinates coordinates
+    ) {}
     public record ResponderPresenceEvent(
         String eventId,
         String eventType,

@@ -1,5 +1,6 @@
 package com.pizzaco.commandcenter.config;
 
+import com.pizzaco.commandcenter.model.KafkaEvents.CallerLocationUpdatedEvent;
 import com.pizzaco.commandcenter.model.KafkaEvents.DispatchStatusChangedEvent;
 import com.pizzaco.commandcenter.model.KafkaEvents.IncidentDecodedEvent;
 import com.pizzaco.commandcenter.model.KafkaEvents.ResponderPresenceEvent;
@@ -62,6 +63,13 @@ public class KafkaConfig {
         CommonErrorHandler kafkaErrorHandler
     ) {
         return buildFactory(DispatchStatusChangedEvent.class, kafkaErrorHandler);
+    }
+
+    @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, CallerLocationUpdatedEvent> callerLocationListenerContainerFactory(
+        CommonErrorHandler kafkaErrorHandler
+    ) {
+        return buildFactory(CallerLocationUpdatedEvent.class, kafkaErrorHandler);
     }
 
     private <T> ConcurrentKafkaListenerContainerFactory<String, T> buildFactory(

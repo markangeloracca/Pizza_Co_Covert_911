@@ -275,11 +275,40 @@ export function IncidentDialog({
                   <span className="text-foreground">{incident.homeAddress}</span>
                 </p>
                 {incident.coordinates && (
-                  <p className="font-mono text-[11px] text-muted-foreground">
-                    GPS: {incident.coordinates.lat.toFixed(5)},{" "}
-                    {incident.coordinates.lng.toFixed(5)} (±
-                    {incident.coordinates.accuracyMeters ?? 5}m)
-                  </p>
+                  <div className="mt-1 space-y-1">
+                    <p className="font-mono text-[11px] text-muted-foreground">
+                      GPS: {incident.coordinates.lat.toFixed(5)},{" "}
+                      {incident.coordinates.lng.toFixed(5)} (±
+                      {incident.coordinates.accuracyMeters ?? 5}m)
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      {incident.state !== "RESOLVED" ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">
+                          <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" aria-hidden />
+                          LIVE GPS TRACKING ACTIVE
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+                          GPS TRACKING STOPPED (RESOLVED)
+                        </span>
+                      )}
+                      {incident.coordinates.capturedAt && (
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          Fix:{" "}
+                          {new Date(incident.coordinates.capturedAt).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                            second: "2-digit",
+                          })}
+                        </span>
+                      )}
+                      {incident.locationHistory && incident.locationHistory.length > 0 && (
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          · {incident.locationHistory.length} trail pts
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
 

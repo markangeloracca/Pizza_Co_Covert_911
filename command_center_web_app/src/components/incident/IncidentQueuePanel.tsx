@@ -404,6 +404,12 @@ function IncidentCardRow({
               NEEDS REVIEW
             </span>
           )}
+          {incident.state !== "RESOLVED" && incident.coordinates?.capturedAt && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">
+              <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" aria-hidden />
+              LIVE GPS
+            </span>
+          )}
         </div>
         <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
           {incident.state}

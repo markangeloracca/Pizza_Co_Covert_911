@@ -46,6 +46,22 @@ export interface Coordinates {
   capturedAt?: string | null
 }
 
+export interface LocationBreadcrumb {
+  lat: number
+  lng: number
+  accuracyMeters?: number | null
+  capturedAt?: string | null
+}
+
+export interface IncidentLocationUpdatedEvent {
+  incidentId: string
+  victimId: string
+  sourceOrderId: string
+  coordinates: Coordinates
+  locationHistory: LocationBreadcrumb[]
+  updatedAt: string
+}
+
 export interface EmergencyContact {
   name: string
   phone: string
@@ -80,6 +96,7 @@ export interface Incident {
   enRouteAt: string | null
   onSceneAt: string | null
   resolvedAt: string | null
+  locationHistory?: LocationBreadcrumb[]
 }
 
 export interface ResponderUnit {

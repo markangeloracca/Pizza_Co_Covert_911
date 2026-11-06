@@ -38,6 +38,7 @@ import {
 } from '@/components/ui';
 import { Radii, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useActiveOrderLocationStore } from '@/store/activeOrderLocation';
 import { resolveOptions, useMenuOrderAddOns, useMenuStore } from '@/store/menu';
 import type { OrderSummary } from '@/types/order';
 import { formatAddCents } from '@/utils/money';
@@ -57,6 +58,7 @@ export default function OrderDetail() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const orderId = id ?? '';
+  const syncOrderStatus = useActiveOrderLocationStore((s) => s.syncOrderStatus);
 
   const [order, setOrder] = useState<OrderSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -89,6 +91,7 @@ export default function OrderDetail() {
         const next = await orderService.getOrderStatus(orderId);
         setOrder(next);
         setLoadError(false);
+        syncOrderStatus(orderId, next.status);
       } catch {
         if (!quiet) setLoadError(true);
       } finally {
