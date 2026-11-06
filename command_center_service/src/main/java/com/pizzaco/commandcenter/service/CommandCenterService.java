@@ -6,6 +6,7 @@ import com.pizzaco.commandcenter.model.DomainModels.Incident;
 import com.pizzaco.commandcenter.model.DomainModels.IncidentLocationUpdatedPayload;
 import com.pizzaco.commandcenter.model.DomainModels.LocationBreadcrumb;
 import com.pizzaco.commandcenter.model.DomainModels.ResponderUnit;
+import com.pizzaco.commandcenter.model.DomainModels.SimulateIncidentRequest;
 import com.pizzaco.commandcenter.model.DomainModels.TriageOverrideRequest;
 import com.pizzaco.commandcenter.model.IncidentCategory;
 import com.pizzaco.commandcenter.model.IncidentState;
@@ -15,6 +16,7 @@ import com.pizzaco.commandcenter.model.KafkaEvents.CallerLocationUpdatedEvent;
 import com.pizzaco.commandcenter.model.KafkaEvents.Coordinates;
 import com.pizzaco.commandcenter.model.KafkaEvents.DispatchAssignedEvent;
 import com.pizzaco.commandcenter.model.KafkaEvents.DispatchStatusChangedEvent;
+import com.pizzaco.commandcenter.model.KafkaEvents.EmergencyContact;
 import com.pizzaco.commandcenter.model.KafkaEvents.IncidentDecodedEvent;
 import com.pizzaco.commandcenter.model.KafkaEvents.LocationPoint;
 import com.pizzaco.commandcenter.model.KafkaEvents.ResponderPresenceEvent;
@@ -503,7 +505,16 @@ public class CommandCenterService implements
         if (responder == null) {
             throw new NoSuchElementException("Responder not found: " + responderId);
         }
-        Incident dispatched = assignResponderToIncident(incident, responder);
+        Set<String> cleanedDeclined = new LinkedHashSet<>(incident.declinedResponderIds());
+        cleanedDeclined.remove(responderId);
+        Incident operatorReviewed = copyIncidentWithState(
+            incident,
+            incident.state(),
+            false,
+            incident.assignedResponderId(),
+            Set.copyOf(cleanedDeclined)
+        );
+        Incident dispatched = assignResponderToIncident(operatorReviewed, responder);
         if (incidentRepository != null) {
             incidentRepository.save(dispatched);
         }
@@ -522,14 +533,22 @@ public class CommandCenterService implements
         SuspectStatus updatedSuspect = (request != null && request.suspectStatus() != null)
             ? SuspectStatus.fromString(request.suspectStatus())
             : existing.suspectStatus();
-        boolean updatedNeedsReview = (request != null && request.clearOperatorReview() != null)
-            ? !request.clearOperatorReview()
-            : existing.needsOperatorReview();
+        boolean clearRequested = request != null && Boolean.TRUE.equals(request.clearOperatorReview());
+        boolean updatedNeedsReview = clearRequested ? false : existing.needsOperatorReview();
+
+        Set<String> updatedDeclined = (request != null && Boolean.TRUE.equals(request.resetDeclinedResponders()))
+            ? Set.of()
+            : existing.declinedResponderIds();
 
         List<String> notes = new ArrayList<>(existing.covertNotesHistory());
+        if (clearRequested && !existing.unrecognized().isEmpty()) {
+            notes.add("[OPERATOR] Acknowledged unrecognized menu items: " + String.join(", ", existing.unrecognized()));
+        }
         if (request != null && request.operatorNotes() != null && !request.operatorNotes().isBlank()) {
             notes.add("[OPERATOR] " + request.operatorNotes().trim());
         }
+
+        List<String> updatedUnrecognized = clearRequested ? List.of() : existing.unrecognized();
 
         IncidentState updatedState = existing.state();
         if (updatedState == IncidentState.NEEDS_REVIEW && !updatedNeedsReview) {
@@ -539,10 +558,10 @@ public class CommandCenterService implements
             existing.incidentId(), existing.sourceOrderId(), existing.victimId(),
             existing.victimName(), existing.victimPhone(), existing.homeAddress(),
             existing.emergencyContact(), updatedCategory, updatedPriority, updatedSuspect,
-            existing.tacticalFlags(), existing.unrecognized(), existing.coordinates(),
+            existing.tacticalFlags(), updatedUnrecognized, existing.coordinates(),
             existing.fullAddress(), List.copyOf(notes), existing.latestReportStatus(),
             updatedState, updatedNeedsReview, existing.assignedResponderId(),
-            existing.declinedResponderIds(), existing.createdAt(), Instant.now(),
+            updatedDeclined, existing.createdAt(), Instant.now(),
             existing.dispatchedAt(), existing.acceptedAt(), existing.enRouteAt(),
             existing.onSceneAt(), existing.resolvedAt(), existing.locationHistory()
         );
@@ -556,6 +575,93 @@ public class CommandCenterService implements
         }
         realtimeBroadcaster.broadcastIncidentUpdated(finalIncident);
         return finalIncident;
+    }
+
+    @Override
+    public synchronized Incident simulateIncident(SimulateIncidentRequest request) {
+        Instant now = Instant.now();
+        int suffix = (int) (100 + (Math.abs(UUID.randomUUID().getLeastSignificantBits()) % 900));
+        String incidentId = (request != null && request.incidentId() != null && !request.incidentId().isBlank())
+            ? request.incidentId().trim()
+            : "inc-calgary-" + suffix;
+        String sourceOrderId = (request != null && request.sourceOrderId() != null && !request.sourceOrderId().isBlank())
+            ? request.sourceOrderId().trim()
+            : "ord-sim-" + suffix;
+        String victimId = (request != null && request.victimId() != null && !request.victimId().isBlank())
+            ? request.victimId().trim()
+            : "sim-caller-" + suffix;
+        String victimName = (request != null && request.victimName() != null && !request.victimName().isBlank())
+            ? request.victimName().trim()
+            : "Jordan Vance";
+        String victimPhone = (request != null && request.victimPhone() != null && !request.victimPhone().isBlank())
+            ? request.victimPhone().trim()
+            : "+14035550177";
+        String homeAddress = (request != null && request.homeAddress() != null && !request.homeAddress().isBlank())
+            ? request.homeAddress().trim()
+            : "820 17 Ave SW, Calgary, AB";
+        EmergencyContact emergencyContact = (request != null && request.emergencyContact() != null)
+            ? request.emergencyContact()
+            : new EmergencyContact("Sam Vance", "+14035550188", "Partner");
+        String category = (request != null && request.incidentCategory() != null && !request.incidentCategory().isBlank())
+            ? request.incidentCategory().trim()
+            : IncidentCategory.UNLAWFUL_CONFINEMENT_OR_STALKING.name();
+        String priority = (request != null && request.priorityLevel() != null && !request.priorityLevel().isBlank())
+            ? request.priorityLevel().trim()
+            : PriorityLevel.PRIORITY_1_CRITICAL_IMMEDIATE.name();
+        String suspectStatus = (request != null && request.suspectStatus() != null && !request.suspectStatus().isBlank())
+            ? request.suspectStatus().trim()
+            : SuspectStatus.SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER.name();
+        List<String> tacticalFlags = (request != null && request.tacticalFlags() != null)
+            ? request.tacticalFlags()
+            : List.of("SILENT_APPROACH_NO_SIRENS", "MULTIPLE_VICTIMS", "STAGE_EMS_NEARBY");
+        List<String> unrecognized = (request != null && request.unrecognized() != null)
+            ? request.unrecognized()
+            : List.of();
+        Coordinates coords = (request != null && request.coordinates() != null
+            && request.coordinates().lat() != null && request.coordinates().lng() != null)
+            ? request.coordinates()
+            : new Coordinates(51.0379, -114.0805, 5.2, now);
+        String fullAddress = (request != null && request.fullAddress() != null && !request.fullAddress().isBlank())
+            ? request.fullAddress().trim()
+            : "820 17 Ave SW, Calgary, AB, Suite 202 (Side stairwell entrance)";
+        String rawNotes = (request != null && request.rawCovertNotes() != null && !request.rawCovertNotes().isBlank())
+            ? request.rawCovertNotes().trim()
+            : "Covert order decoded: LARGE VEGGIE_DELIGHT + STUFFED crust + Creamy Garlic Dip. Please do not ring buzzer — dog barks.";
+        String reportStatus = (request != null && request.incidentStatus() != null && !request.incidentStatus().isBlank())
+            ? request.incidentStatus().trim()
+            : IncidentStatus.NEW_REPORT.name();
+
+        IncidentDecodedEvent decodedEvent = new IncidentDecodedEvent(
+            UUID.randomUUID().toString(),
+            "incidents.decoded",
+            now,
+            incidentId,
+            UUID.randomUUID().toString(),
+            "orders.placed",
+            sourceOrderId,
+            victimId,
+            victimPhone,
+            victimName,
+            homeAddress,
+            emergencyContact,
+            category,
+            priority,
+            suspectStatus,
+            tacticalFlags,
+            unrecognized,
+            coords,
+            fullAddress,
+            rawNotes,
+            reportStatus,
+            now
+        );
+
+        return handleDecodedIncident(decodedEvent);
+    }
+
+    @Override
+    public synchronized ResponderUnit registerResponderPresence(ResponderPresenceEvent event) {
+        return handleResponderPresence(event);
     }
 
     @Override
@@ -803,12 +909,14 @@ public class CommandCenterService implements
             updateResponderState(existing.assignedResponderId(), ResponderState.AVAILABLE, null, null, null);
         }
         Instant now = Instant.now();
+        List<String> notes = new ArrayList<>(existing.covertNotesHistory());
+        notes.add("[SYSTEM] Order cancelled by caller with verified safe PIN; incident closed.");
         Incident cancelled = new Incident(
             existing.incidentId(), existing.sourceOrderId(), existing.victimId(),
             existing.victimName(), existing.victimPhone(), existing.homeAddress(),
             existing.emergencyContact(), existing.incidentCategory(), existing.priorityLevel(),
             existing.suspectStatus(), existing.tacticalFlags(), existing.unrecognized(),
-            existing.coordinates(), existing.fullAddress(), existing.covertNotesHistory(),
+            existing.coordinates(), existing.fullAddress(), List.copyOf(notes),
             IncidentStatus.CANCELLATION_REQUESTED, IncidentState.RESOLVED, false,
             existing.assignedResponderId(), existing.declinedResponderIds(),
             existing.createdAt(), now, existing.dispatchedAt(), existing.acceptedAt(),
@@ -818,6 +926,13 @@ public class CommandCenterService implements
         if (incidentRepository != null) {
             incidentRepository.save(cancelled);
         }
+        recordAssignmentEvent(
+            cancelled,
+            existing.assignedResponderId() != null ? existing.assignedResponderId() : "UNASSIGNED",
+            "CANCELLED",
+            "Verified caller PIN cancellation — unit stood down",
+            null
+        );
         realtimeBroadcaster.broadcastIncidentUpdated(cancelled);
         dispatchWaitingIncidents();
         return cancelled;

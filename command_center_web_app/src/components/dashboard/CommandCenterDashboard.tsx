@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion"
 import {
   Activity,
+  Archive,
   KeyRound,
   Moon,
   PanelLeftOpen,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react"
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { toast, Toaster } from "sonner"
+import { IncidentArchiveDialog } from "@/components/incident/IncidentArchiveDialog"
 import { IncidentDialog } from "@/components/incident/IncidentDialog"
 import {
   IncidentQueuePanel,
@@ -26,6 +28,7 @@ import { DispatchMap } from "@/components/map/DispatchMap"
 import { ResponderFleetDrawer } from "@/components/responder/ResponderFleetDrawer"
 import { useCommandCenterSocket } from "@/hooks/useCommandCenterSocket"
 import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { useResponderRoutes } from "@/hooks/useResponderRoutes"
 import { useThemeMode } from "@/hooks/useThemeMode"
 import {
   dispatchApi,
@@ -71,9 +74,13 @@ export function CommandCenterDashboard() {
   const [liveBackend, setLiveBackend] = useState(false)
   const [syncing, setSyncing] = useState(false)
 
+  const { routesByIncidentId, responderTrailsByIncidentId } =
+    useResponderRoutes(incidents, responders)
+
   // Spatial UI state
   const [panelOpen, setPanelOpen] = useState(true)
   const [fleetDrawerOpen, setFleetDrawerOpen] = useState(false)
+  const [archiveOpen, setArchiveOpen] = useState(false)
   const [query, setQuery] = useState("")
   const debouncedQuery = useDebouncedValue(query, 160)
   const [filterMode, setFilterMode] = useState<QueueFilterMode>("ALL_ACTIVE")
@@ -256,21 +263,23 @@ export function CommandCenterDashboard() {
     return () => controller.abort()
   }, [socketConnected, fetchTelemetry])
 
-  // Global `/` shortcut to open & focus search bar (modeled on filipino-fill)
+  // Global `/` shortcut to open & focus search bar and `a` shortcut to toggle Incident Archive
   useEffect(() => {
     const onKeyDown = (ev: globalThis.KeyboardEvent) => {
-      if (
-        ev.key === "/" &&
-        !ev.metaKey &&
-        !ev.ctrlKey &&
-        !ev.altKey &&
-        document.activeElement?.tagName !== "INPUT" &&
-        document.activeElement?.tagName !== "TEXTAREA" &&
-        document.activeElement?.tagName !== "SELECT"
-      ) {
+      const inEditable =
+        document.activeElement?.tagName === "INPUT" ||
+        document.activeElement?.tagName === "TEXTAREA" ||
+        document.activeElement?.tagName === "SELECT"
+
+      if (ev.metaKey || ev.ctrlKey || ev.altKey || inEditable) return
+
+      if (ev.key === "/") {
         ev.preventDefault()
         setPanelOpen(true)
         requestAnimationFrame(() => searchInputRef.current?.focus())
+      } else if (ev.key.toLowerCase() === "a") {
+        ev.preventDefault()
+        setArchiveOpen((v) => !v)
       }
     }
     window.addEventListener("keydown", onKeyDown)
@@ -371,6 +380,11 @@ export function CommandCenterDashboard() {
   const availableRespondersCount = useMemo(
     () => responders.filter((r) => r.state === "AVAILABLE").length,
     [responders]
+  )
+
+  const archivedIncidentsCount = useMemo(
+    () => incidents.filter((i) => i.state === "RESOLVED").length,
+    [incidents]
   )
 
   const selectedIncident = useMemo(
@@ -491,19 +505,33 @@ export function CommandCenterDashboard() {
         setIncidents((prev) =>
           prev.map((i) => (i.incidentId === incidentId ? updatedFromApi : i))
         )
+        void fetchTelemetry()
       } else {
         setIncidents((prev) =>
           prev.map((inc) => {
             if (inc.incidentId !== incidentId) return inc
+            const clearedReview = payload.clearOperatorReview === true
+            const nextNeedsReview = clearedReview
+              ? false
+              : inc.needsOperatorReview
+            const nextState =
+              inc.state === "NEEDS_REVIEW" && !nextNeedsReview
+                ? inc.assignedResponderId
+                  ? "DISPATCHED"
+                  : "AWAITING_RESPONDER"
+                : inc.state
             return {
               ...inc,
               incidentCategory:
                 payload.incidentCategory ?? inc.incidentCategory,
               priorityLevel: payload.priorityLevel ?? inc.priorityLevel,
               suspectStatus: payload.suspectStatus ?? inc.suspectStatus,
-              needsOperatorReview: payload.clearOperatorReview
-                ? false
-                : inc.needsOperatorReview,
+              needsOperatorReview: nextNeedsReview,
+              state: nextState,
+              unrecognized: clearedReview ? [] : inc.unrecognized,
+              declinedResponderIds: payload.resetDeclinedResponders
+                ? []
+                : inc.declinedResponderIds,
               covertNotesHistory: payload.operatorNotes
                 ? [
                     ...inc.covertNotesHistory,
@@ -517,23 +545,88 @@ export function CommandCenterDashboard() {
       }
 
       toast.success(`Triage classification updated for ${incidentId}`, {
-        description: payload.incidentCategory
-          ? `${CATEGORY_LABELS[payload.incidentCategory].label} (${payload.priorityLevel})`
-          : undefined,
+        description:
+          payload.operatorNotes ??
+          (payload.incidentCategory
+            ? `${CATEGORY_LABELS[payload.incidentCategory].label}`
+            : "Cleared operator review hold"),
       })
     },
-    [operator.username]
+    [operator.username, fetchTelemetry]
   )
 
-  // Simulate an incoming covert distress pizza order in Calgary for testing / demonstration
-  const handleSimulateCovertDistress = useCallback(() => {
+  const handleActivateAndAssignResponder = useCallback(
+    async (
+      incidentId: string,
+      unit: { responderId: string; callsign: string; lat: number; lng: number }
+    ) => {
+      const nowIso = new Date().toISOString()
+      const registered = await dispatchApi.registerResponderPresence({
+        ...unit,
+        status: "AVAILABLE",
+      })
+      const activeUnit: ResponderUnit = registered ?? {
+        responderId: unit.responderId,
+        callsign: unit.callsign,
+        state: "AVAILABLE",
+        lat: unit.lat,
+        lng: unit.lng,
+        assignedIncidentId: null,
+        updatedAt: nowIso,
+      }
+      setResponders((prev) => {
+        const exists = prev.some((r) => r.responderId === activeUnit.responderId)
+        if (!exists) return [...prev, activeUnit]
+        return prev.map((r) =>
+          r.responderId === activeUnit.responderId ? activeUnit : r
+        )
+      })
+      await handleManualAssign(incidentId, activeUnit.responderId)
+    },
+    [handleManualAssign]
+  )
+
+  const simulationCounterRef = useRef(0)
+
+  // Simulate an incoming covert distress pizza order in Calgary via command_center_service (:8084)
+  // so it is persisted, auto-matched to the nearest AVAILABLE responder, and published to dispatches.assigned on Kafka
+  const handleSimulateCovertDistress = useCallback(async () => {
     const nowIso = new Date().toISOString()
     const randomSuffix = Math.floor(100 + Math.random() * 899)
     const simulatedId = `inc-calgary-${randomSuffix}`
-    const simulatedIncident: Incident = {
+    const sourceOrderId = `ord-sim-${randomSuffix}`
+    const victimId = `sim-caller-${randomSuffix}`
+    const lat = 51.0379 + (Math.random() - 0.5) * 0.018
+    const lng = -114.0805 + (Math.random() - 0.5) * 0.024
+
+    // Rotate between a standard P1 covert distress order and a NEEDS_REVIEW scenario with unrecognized menu items
+    const scenarioIdx = simulationCounterRef.current % 2
+    simulationCounterRef.current += 1
+
+    const isReviewScenario = scenarioIdx === 1
+    const category: IncidentCategory = isReviewScenario
+      ? "UNCLASSIFIED_SILENT_ALARM"
+      : "UNLAWFUL_CONFINEMENT_OR_STALKING"
+    const unrecognizedItems = isReviewScenario ? ["SPECIAL_GARLIC_KNOTS"] : []
+    const covertNotes = isReviewScenario
+      ? "Covert order decoded: LARGE UNKNOWN_ITEM + STUFFED crust + Creamy Garlic Dip + SPECIAL_GARLIC_KNOTS. Caller whispered: 'Locked in back office, please hurry — do not use sirens.'"
+      : "Covert order decoded: LARGE VEGGIE_DELIGHT + STUFFED crust + Creamy Garlic Dip. Please do not ring buzzer — dog barks."
+
+    // Ensure at least one responder unit is registered on duty in command_center_service so the simulated incident can be dispatched to a Responder
+    if (responders.length === 0) {
+      await dispatchApi.registerResponderPresence({
+        responderId: "responder1",
+        callsign: "UNIT-101",
+        status: "AVAILABLE",
+        lat: 51.0447,
+        lng: -114.0719,
+      })
+    }
+
+    const createdFromBackend = await dispatchApi.simulateIncident({
       incidentId: simulatedId,
-      sourceOrderId: `ord-sim-${randomSuffix}`,
-      victimId: "customer2",
+      sourceOrderId,
+      victimId,
       victimName: "Jordan Vance",
       victimPhone: "+14035550177",
       homeAddress: "820 17 Ave SW, Calgary, AB",
@@ -542,7 +635,7 @@ export function CommandCenterDashboard() {
         phone: "+14035550188",
         relationship: "Partner",
       },
-      incidentCategory: "UNLAWFUL_CONFINEMENT_OR_STALKING",
+      incidentCategory: category,
       priorityLevel: "PRIORITY_1_CRITICAL_IMMEDIATE",
       suspectStatus: "SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER",
       tacticalFlags: [
@@ -550,23 +643,82 @@ export function CommandCenterDashboard() {
         "MULTIPLE_VICTIMS",
         "STAGE_EMS_NEARBY",
       ],
-      unrecognized: [],
+      unrecognized: unrecognizedItems,
       coordinates: {
-        lat: 51.0379 + (Math.random() - 0.5) * 0.018,
-        lng: -114.0805 + (Math.random() - 0.5) * 0.024,
+        lat,
+        lng,
         accuracyMeters: 5.2,
         capturedAt: nowIso,
       },
-      locationHistory: [],
       fullAddress:
         "820 17 Ave SW, Calgary, AB, Suite 202 (Side stairwell entrance)",
-      covertNotesHistory: [
-        "Covert order decoded: LARGE VEGGIE_DELIGHT + STUFFED crust + Creamy Garlic Dip.",
-        "Please do not ring buzzer — dog barks.",
+      rawCovertNotes: covertNotes,
+      incidentStatus: "NEW_REPORT",
+    })
+
+    if (createdFromBackend) {
+      setLiveBackend(true)
+      setIncidents((prev) => {
+        const exists = prev.some(
+          (i) => i.incidentId === createdFromBackend.incidentId
+        )
+        if (exists) {
+          return prev.map((i) =>
+            i.incidentId === createdFromBackend.incidentId
+              ? createdFromBackend
+              : i
+          )
+        }
+        return [createdFromBackend, ...prev]
+      })
+      void fetchTelemetry()
+      setFocusedIncidentId(createdFromBackend.incidentId)
+      setHighlightedId(createdFromBackend.incidentId)
+      return
+    }
+
+    // Fallback when command_center_service (:8084) is offline
+    const fallbackIncident: Incident = {
+      incidentId: simulatedId,
+      sourceOrderId,
+      victimId,
+      victimName: "Jordan Vance",
+      victimPhone: "+14035550177",
+      homeAddress: "820 17 Ave SW, Calgary, AB",
+      emergencyContact: {
+        name: "Sam Vance",
+        phone: "+14035550188",
+        relationship: "Partner",
+      },
+      incidentCategory: category,
+      priorityLevel: "PRIORITY_1_CRITICAL_IMMEDIATE",
+      suspectStatus: "SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER",
+      tacticalFlags: [
+        "SILENT_APPROACH_NO_SIRENS",
+        "MULTIPLE_VICTIMS",
+        "STAGE_EMS_NEARBY",
       ],
+      unrecognized: unrecognizedItems,
+      coordinates: {
+        lat,
+        lng,
+        accuracyMeters: 5.2,
+        capturedAt: nowIso,
+      },
+      locationHistory: [
+        {
+          lat,
+          lng,
+          accuracyMeters: 5.2,
+          capturedAt: nowIso,
+        },
+      ],
+      fullAddress:
+        "820 17 Ave SW, Calgary, AB, Suite 202 (Side stairwell entrance)",
+      covertNotesHistory: [covertNotes],
       latestReportStatus: "NEW_REPORT",
-      state: "AWAITING_RESPONDER",
-      needsOperatorReview: true,
+      state: isReviewScenario ? "NEEDS_REVIEW" : "AWAITING_RESPONDER",
+      needsOperatorReview: isReviewScenario,
       assignedResponderId: null,
       declinedResponderIds: [],
       createdAt: nowIso,
@@ -578,11 +730,300 @@ export function CommandCenterDashboard() {
       resolvedAt: null,
     }
 
-    setIncidents((prev) => [simulatedIncident, ...prev])
+    setIncidents((prev) => [fallbackIncident, ...prev])
     setFocusedIncidentId(simulatedId)
     setHighlightedId(simulatedId)
-    toast.error("Covert Distress Order Decoded (P1 Critical)", {
-      description: `${simulatedIncident.victimName} · ${simulatedIncident.fullAddress}`,
+    toast.error("Covert Distress Order Decoded (Local Simulation)", {
+      description: `${fallbackIncident.victimName} · ${fallbackIncident.fullAddress}`,
+    })
+  }, [responders.length, fetchTelemetry])
+
+  const handleLocateArchivedIncidentOnMap = useCallback((incident: Incident) => {
+    setArchiveOpen(false)
+    setFilterMode("RESOLVED")
+    setCategoryFilter(null)
+    setQuery("")
+    setFocusedIncidentId(incident.incidentId)
+    setHighlightedId(incident.incidentId)
+    toast.info(`Located archived incident ${incident.incidentId}`, {
+      description: `${incident.victimName} · ${incident.fullAddress}`,
+    })
+  }, [])
+
+  const handleAppendAfterActionNote = useCallback(
+    async (incidentId: string, operatorNotes: string) => {
+      await handleTriageOverride(incidentId, { operatorNotes })
+    },
+    [handleTriageOverride]
+  )
+
+  const handleSeedSampleArchivedIncidents = useCallback(() => {
+    const nowMs = Date.now()
+    const isoMinusMinutes = (mins: number) =>
+      new Date(nowMs - mins * 60_000).toISOString()
+
+    const sampleCompleted: Incident = {
+      incidentId: "inc-arch-901",
+      sourceOrderId: "ord-arch-901",
+      victimId: "customer1",
+      victimName: "Elena Rostova",
+      victimPhone: "+14035550112",
+      homeAddress: "412 Memorial Dr NW, Calgary, AB",
+      emergencyContact: {
+        name: "Victor Rostov",
+        phone: "+14035550119",
+        relationship: "Brother",
+      },
+      incidentCategory: "VIOLENT_ASSAULT",
+      priorityLevel: "PRIORITY_1_CRITICAL_IMMEDIATE",
+      suspectStatus: "SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER",
+      tacticalFlags: ["SILENT_APPROACH_NO_SIRENS", "STAGE_EMS_NEARBY"],
+      unrecognized: [],
+      coordinates: {
+        lat: 51.0548,
+        lng: -114.0708,
+        accuracyMeters: 4.1,
+        capturedAt: isoMinusMinutes(22),
+      },
+      locationHistory: [
+        {
+          lat: 51.0532,
+          lng: -114.0731,
+          accuracyMeters: 5.0,
+          capturedAt: isoMinusMinutes(34),
+        },
+        {
+          lat: 51.0541,
+          lng: -114.0719,
+          accuracyMeters: 4.5,
+          capturedAt: isoMinusMinutes(29),
+        },
+        {
+          lat: 51.0548,
+          lng: -114.0708,
+          accuracyMeters: 4.1,
+          capturedAt: isoMinusMinutes(22),
+        },
+      ],
+      fullAddress: "412 Memorial Dr NW, Apt 4B, Calgary, AB",
+      covertNotesHistory: [
+        "Covert order decoded: LARGE SUPREME_SPECIAL + STUFFED crust + Creamy Garlic Dip.",
+        "[OPERATOR DISPATCHER1]: Confirmed silent approach with UNIT-101; EMS staged 2 blocks east.",
+      ],
+      latestReportStatus: "SITUATION_UPDATE",
+      state: "RESOLVED",
+      needsOperatorReview: false,
+      assignedResponderId: "responder1",
+      declinedResponderIds: [],
+      createdAt: isoMinusMinutes(35),
+      updatedAt: isoMinusMinutes(18),
+      dispatchedAt: isoMinusMinutes(34),
+      acceptedAt: isoMinusMinutes(33),
+      enRouteAt: isoMinusMinutes(31),
+      onSceneAt: isoMinusMinutes(24),
+      resolvedAt: isoMinusMinutes(18),
+    }
+
+    const sampleDuressResolved: Incident = {
+      incidentId: "inc-arch-902",
+      sourceOrderId: "ord-arch-902",
+      victimId: "customer2",
+      victimName: "Marcus Sterling",
+      victimPhone: "+14035550144",
+      homeAddress: "1108 10 Ave SW, Calgary, AB",
+      emergencyContact: {
+        name: "Claire Sterling",
+        phone: "+14035550145",
+        relationship: "Spouse",
+      },
+      incidentCategory: "UNLAWFUL_CONFINEMENT_OR_STALKING",
+      priorityLevel: "PRIORITY_1_CRITICAL_IMMEDIATE",
+      suspectStatus: "SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER",
+      tacticalFlags: [
+        "COERCION_DURESS_ALERT",
+        "SILENT_APPROACH_NO_SIRENS",
+        "CHILDREN_PRESENT_IN_RESIDENCE",
+      ],
+      unrecognized: [],
+      coordinates: {
+        lat: 51.0442,
+        lng: -114.0865,
+        accuracyMeters: 3.8,
+        capturedAt: isoMinusMinutes(55),
+      },
+      locationHistory: [
+        {
+          lat: 51.0435,
+          lng: -114.0878,
+          accuracyMeters: 4.2,
+          capturedAt: isoMinusMinutes(68),
+        },
+        {
+          lat: 51.0442,
+          lng: -114.0865,
+          accuracyMeters: 3.8,
+          capturedAt: isoMinusMinutes(55),
+        },
+      ],
+      fullAddress: "1108 10 Ave SW, Unit 904, Calgary, AB",
+      covertNotesHistory: [
+        "Initial covert order decoded: MEDIUM VEGGIE_DELIGHT + Extra Napkins.",
+        "Universal Duress Code 9999 entered on order cancellation screen — escalated to P1 Critical.",
+        "[OPERATOR DISPATCHER1]: Suspect taken into custody by CPS tactical team; victims safe.",
+      ],
+      latestReportStatus: "COERCION_DURESS_ESCALATION",
+      state: "RESOLVED",
+      needsOperatorReview: false,
+      assignedResponderId: "responder2",
+      declinedResponderIds: ["responder1"],
+      createdAt: isoMinusMinutes(70),
+      updatedAt: isoMinusMinutes(48),
+      dispatchedAt: isoMinusMinutes(68),
+      acceptedAt: isoMinusMinutes(67),
+      enRouteAt: isoMinusMinutes(65),
+      onSceneAt: isoMinusMinutes(56),
+      resolvedAt: isoMinusMinutes(48),
+    }
+
+    const sampleCancelled: Incident = {
+      incidentId: "inc-arch-903",
+      sourceOrderId: "ord-arch-903",
+      victimId: "customer3",
+      victimName: "Priya Dhaliwal",
+      victimPhone: "+14035550199",
+      homeAddress: "2404 Kensington Rd NW, Calgary, AB",
+      emergencyContact: {
+        name: "Rohan Dhaliwal",
+        phone: "+14035550198",
+        relationship: "Parent",
+      },
+      incidentCategory: "DOMESTIC_DISTURBANCE",
+      priorityLevel: "PRIORITY_2_URGENT",
+      suspectStatus: "SUSPECT_FLED_SCENE",
+      tacticalFlags: [],
+      unrecognized: [],
+      coordinates: {
+        lat: 51.0525,
+        lng: -114.0938,
+        accuracyMeters: 6.0,
+        capturedAt: isoMinusMinutes(95),
+      },
+      locationHistory: [
+        {
+          lat: 51.0525,
+          lng: -114.0938,
+          accuracyMeters: 6.0,
+          capturedAt: isoMinusMinutes(95),
+        },
+      ],
+      fullAddress: "2404 Kensington Rd NW, Calgary, AB",
+      covertNotesHistory: [
+        "Covert order decoded: MEDIUM PEPPERONI_FEAST + THIN crust.",
+        "[SYSTEM] Order cancelled by caller with verified safe PIN; incident closed.",
+      ],
+      latestReportStatus: "CANCELLATION_REQUESTED",
+      state: "RESOLVED",
+      needsOperatorReview: false,
+      assignedResponderId: "responder1",
+      declinedResponderIds: [],
+      createdAt: isoMinusMinutes(96),
+      updatedAt: isoMinusMinutes(91),
+      dispatchedAt: isoMinusMinutes(95),
+      acceptedAt: isoMinusMinutes(94),
+      enRouteAt: null,
+      onSceneAt: null,
+      resolvedAt: isoMinusMinutes(91),
+    }
+
+    setIncidents((prev) => {
+      const existingIds = new Set(prev.map((i) => i.incidentId))
+      const additions = [
+        sampleCompleted,
+        sampleDuressResolved,
+        sampleCancelled,
+      ].filter((s) => !existingIds.has(s.incidentId))
+      return [...additions, ...prev]
+    })
+
+    const sampleAssignments: DispatchAssignment[] = [
+      {
+        assignmentId: "asg-arch-901-disp",
+        incidentId: "inc-arch-901",
+        orderId: "ord-arch-901",
+        responderId: "responder1",
+        priorityLevel: "PRIORITY_1_CRITICAL_IMMEDIATE",
+        incidentCategory: "VIOLENT_ASSAULT",
+        status: "DISPATCHED",
+        reason: null,
+        distanceKm: 1.4,
+        assignedAt: isoMinusMinutes(34),
+        updatedAt: isoMinusMinutes(34),
+      },
+      {
+        assignmentId: "asg-arch-901-res",
+        incidentId: "inc-arch-901",
+        orderId: "ord-arch-901",
+        responderId: "responder1",
+        priorityLevel: "PRIORITY_1_CRITICAL_IMMEDIATE",
+        incidentCategory: "VIOLENT_ASSAULT",
+        status: "RESOLVED",
+        reason: "Scene secured; EMS transport completed",
+        distanceKm: 0.0,
+        assignedAt: isoMinusMinutes(34),
+        updatedAt: isoMinusMinutes(18),
+      },
+      {
+        assignmentId: "asg-arch-902-dec",
+        incidentId: "inc-arch-902",
+        orderId: "ord-arch-902",
+        responderId: "responder1",
+        priorityLevel: "PRIORITY_1_CRITICAL_IMMEDIATE",
+        incidentCategory: "UNLAWFUL_CONFINEMENT_OR_STALKING",
+        status: "DECLINED",
+        reason: "ENGAGED_ON_PRIOR_CALL",
+        distanceKm: 2.1,
+        assignedAt: isoMinusMinutes(69),
+        updatedAt: isoMinusMinutes(68),
+      },
+      {
+        assignmentId: "asg-arch-902-res",
+        incidentId: "inc-arch-902",
+        orderId: "ord-arch-902",
+        responderId: "responder2",
+        priorityLevel: "PRIORITY_1_CRITICAL_IMMEDIATE",
+        incidentCategory: "UNLAWFUL_CONFINEMENT_OR_STALKING",
+        status: "RESOLVED",
+        reason: "Duress 9999 intervention completed",
+        distanceKm: 0.9,
+        assignedAt: isoMinusMinutes(68),
+        updatedAt: isoMinusMinutes(48),
+      },
+      {
+        assignmentId: "asg-arch-903-canc",
+        incidentId: "inc-arch-903",
+        orderId: "ord-arch-903",
+        responderId: "responder1",
+        priorityLevel: "PRIORITY_2_URGENT",
+        incidentCategory: "DOMESTIC_DISTURBANCE",
+        status: "CANCELLED",
+        reason: "Verified caller PIN cancellation — unit stood down",
+        distanceKm: 1.8,
+        assignedAt: isoMinusMinutes(95),
+        updatedAt: isoMinusMinutes(91),
+      },
+    ]
+
+    setAssignments((prev) => {
+      const existingIds = new Set(prev.map((a) => a.assignmentId))
+      const additions = sampleAssignments.filter(
+        (a) => !existingIds.has(a.assignmentId)
+      )
+      return [...additions, ...prev]
+    })
+
+    toast.success("Loaded 3 sample archived incidents", {
+      description:
+        "Includes Responder Completed, Duress 9999 Resolved, and Verified Safe-PIN Cancelled cases.",
     })
   }, [])
 
@@ -639,10 +1080,10 @@ export function CommandCenterDashboard() {
             aria-controls={queuePanelId}
             title={
               panelOpen
-                ? "Collapse Incident Queue"
+                ? "Collapse Incident Queue (/)"
                 : "Expand Incident Queue (/)"
             }
-            className={`relative flex size-9 items-center justify-center rounded-xl border transition-colors ${
+            className={`group relative flex size-9 items-center justify-center rounded-xl border transition-colors ${
               panelOpen
                 ? "border-primary/40 bg-primary/15 text-primary"
                 : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -654,6 +1095,14 @@ export function CommandCenterDashboard() {
                 {needsReviewCount}
               </span>
             )}
+            <span
+              role="tooltip"
+              className="pointer-events-none absolute left-full z-50 ml-3 hidden whitespace-nowrap rounded-lg border border-border bg-popover px-2.5 py-1 text-xs font-medium text-popover-foreground shadow-lg group-hover:block group-focus-visible:block"
+            >
+              {panelOpen
+                ? "Collapse Active Incident Queue (/)"
+                : "Expand Active Incident Queue (/)"}
+            </span>
           </button>
 
           {/* Toggle Responder Fleet Drawer */}
@@ -661,7 +1110,7 @@ export function CommandCenterDashboard() {
             type="button"
             onClick={() => setFleetDrawerOpen((v) => !v)}
             title="Calgary Responder Fleet & Assignments"
-            className={`relative flex size-9 items-center justify-center rounded-xl border transition-colors ${
+            className={`group relative flex size-9 items-center justify-center rounded-xl border transition-colors ${
               fleetDrawerOpen
                 ? "border-primary/40 bg-primary/15 text-primary"
                 : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -671,6 +1120,39 @@ export function CommandCenterDashboard() {
             <span className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-emerald-600 text-[9px] font-bold text-white">
               {availableRespondersCount}
             </span>
+            <span
+              role="tooltip"
+              className="pointer-events-none absolute left-full z-50 ml-3 hidden whitespace-nowrap rounded-lg border border-border bg-popover px-2.5 py-1 text-xs font-medium text-popover-foreground shadow-lg group-hover:block group-focus-visible:block"
+            >
+              Calgary Responder Fleet &amp; Assignments
+            </span>
+          </button>
+
+          {/* Launch Incident Archive & After-Action Review Dialog */}
+          <button
+            type="button"
+            onClick={() => setArchiveOpen((v) => !v)}
+            aria-expanded={archiveOpen}
+            title="Incident Archive — Review Resolved, Completed & Cancelled Incidents (A)"
+            className={`group relative flex size-9 items-center justify-center rounded-xl border transition-colors ${
+              archiveOpen
+                ? "border-primary/40 bg-primary/15 text-primary"
+                : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
+            }`}
+          >
+            <Archive className="size-4.5" />
+            {archivedIncidentsCount > 0 && (
+              <span className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-sky-600 text-[9px] font-bold text-white">
+                {archivedIncidentsCount}
+              </span>
+            )}
+            <span
+              role="tooltip"
+              className="pointer-events-none absolute left-full z-50 ml-3 hidden whitespace-nowrap rounded-lg border border-border bg-popover px-2.5 py-1 text-xs font-medium text-popover-foreground shadow-lg group-hover:block group-focus-visible:block"
+            >
+              Incident Archive — Review Resolved, Completed &amp; Cancelled
+              Incidents (A)
+            </span>
           </button>
 
           {/* Simulate Incoming Covert Order */}
@@ -678,9 +1160,15 @@ export function CommandCenterDashboard() {
             type="button"
             onClick={handleSimulateCovertDistress}
             title="Simulate Incoming Covert Distress Order (Kafka / Adapter Test)"
-            className="flex size-9 items-center justify-center rounded-xl border border-transparent text-amber-500 transition-colors hover:border-amber-500/30 hover:bg-amber-500/15"
+            className="group relative flex size-9 items-center justify-center rounded-xl border border-transparent text-amber-500 transition-colors hover:border-amber-500/30 hover:bg-amber-500/15"
           >
             <PlusCircle className="size-4.5" />
+            <span
+              role="tooltip"
+              className="pointer-events-none absolute left-full z-50 ml-3 hidden whitespace-nowrap rounded-lg border border-border bg-popover px-2.5 py-1 text-xs font-medium text-popover-foreground shadow-lg group-hover:block group-focus-visible:block"
+            >
+              Simulate Incoming Covert Distress Order
+            </span>
           </button>
 
           {/* Sync / Refresh Telemetry */}
@@ -688,11 +1176,17 @@ export function CommandCenterDashboard() {
             type="button"
             onClick={() => void fetchTelemetry()}
             title="Sync with command_center_service (:8084)"
-            className="flex size-9 items-center justify-center rounded-xl border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="group relative flex size-9 items-center justify-center rounded-xl border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <RefreshCw
               className={`size-4 ${syncing ? "animate-spin text-primary" : ""}`}
             />
+            <span
+              role="tooltip"
+              className="pointer-events-none absolute left-full z-50 ml-3 hidden whitespace-nowrap rounded-lg border border-border bg-popover px-2.5 py-1 text-xs font-medium text-popover-foreground shadow-lg group-hover:block group-focus-visible:block"
+            >
+              Sync Telemetry with Command Center Service (:8084)
+            </span>
           </button>
         </div>
 
@@ -735,6 +1229,8 @@ export function CommandCenterDashboard() {
         <DispatchMap
           incidents={filteredIncidents}
           responders={responders}
+          routesByIncidentId={routesByIncidentId}
+          responderTrailsByIncidentId={responderTrailsByIncidentId}
           highlightedIncidentId={highlightedId}
           focusedIncidentId={focusedIncidentId}
           focusedResponderId={focusedResponderId}
@@ -752,6 +1248,7 @@ export function CommandCenterDashboard() {
               panelId={queuePanelId}
               incidents={filteredIncidents}
               responders={responders}
+              routesByIncidentId={routesByIncidentId}
               query={query}
               onQueryChange={setQuery}
               filterMode={filterMode}
@@ -857,9 +1354,40 @@ export function CommandCenterDashboard() {
       <IncidentDialog
         incident={selectedIncident}
         responders={responders}
+        route={
+          selectedIncident
+            ? routesByIncidentId[selectedIncident.incidentId]
+            : undefined
+        }
+        traversedTrail={
+          selectedIncident
+            ? responderTrailsByIncidentId[selectedIncident.incidentId]
+            : undefined
+        }
+        onFrameRouteOnMap={(incidentId) => {
+          setSelectedIncidentId(null)
+          setFocusedIncidentId(null)
+          requestAnimationFrame(() => {
+            setFocusedIncidentId(incidentId)
+            setHighlightedId(incidentId)
+          })
+        }}
         onClose={() => setSelectedIncidentId(null)}
         onManualAssign={handleManualAssign}
         onTriageOverride={handleTriageOverride}
+        onActivateAndAssignResponder={handleActivateAndAssignResponder}
+      />
+
+      {/* Incident Archive & After-Action Review Dialog */}
+      <IncidentArchiveDialog
+        open={archiveOpen}
+        onClose={() => setArchiveOpen(false)}
+        incidents={incidents}
+        responders={responders}
+        assignments={assignments}
+        onLocateIncidentOnMap={handleLocateArchivedIncidentOnMap}
+        onAppendAfterActionNote={handleAppendAfterActionNote}
+        onSeedSampleArchivedIncidents={handleSeedSampleArchivedIncidents}
       />
 
       {/* Keycloak Dispatcher OIDC Authentication Modal */}

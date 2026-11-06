@@ -53,9 +53,9 @@ public class SecurityConfig {
         return http
             .csrf(ServerHttpSecurity.CsrfSpec::disable)
             .authorizeExchange(exchanges -> exchanges
-                // Preflight CORS, Socket.IO transport & Actuator health
+                // Preflight CORS, Keycloak OIDC realms, Socket.IO transport & Actuator health
                 .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .pathMatchers("/actuator/**", "/socket.io", "/socket.io/**").permitAll()
+                .pathMatchers("/actuator/**", "/realms", "/realms/**", "/socket.io", "/socket.io/**").permitAll()
 
                 // Responder App Users (ROLE_RESPONDER) -> responder presence, dispatch inbox, live stream & status APIs
                 .pathMatchers("/api/v1/responders", "/api/v1/responders/**").hasAuthority("ROLE_RESPONDER")

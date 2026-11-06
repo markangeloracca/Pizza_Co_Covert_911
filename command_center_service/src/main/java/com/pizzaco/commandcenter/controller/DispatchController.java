@@ -3,7 +3,9 @@ import com.pizzaco.commandcenter.model.DomainModels.DispatchAssignment;
 import com.pizzaco.commandcenter.model.DomainModels.Incident;
 import com.pizzaco.commandcenter.model.DomainModels.ManualAssignRequest;
 import com.pizzaco.commandcenter.model.DomainModels.ResponderUnit;
+import com.pizzaco.commandcenter.model.DomainModels.SimulateIncidentRequest;
 import com.pizzaco.commandcenter.model.DomainModels.TriageOverrideRequest;
+import com.pizzaco.commandcenter.model.KafkaEvents.ResponderPresenceEvent;
 import com.pizzaco.commandcenter.service.DispatchOperations;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -89,6 +91,31 @@ public class DispatchController {
     ) {
         return dispatchOperations.triageOverride(incidentId, request);
     }
+
+    @PostMapping("/incidents/simulate")
+    @Operation(
+        summary = "Simulate an incoming decoded covert distress incident",
+        description = "Creates a real incident in command_center_service, runs Haversine responder matching, publishes dispatches.assigned to Kafka so responders can act on it, and broadcasts over Socket.IO."
+    )
+    @ApiResponse(responseCode = "200", description = "Simulated incident triaged and dispatched")
+    public Incident simulateIncident(
+        @RequestBody(required = false) SimulateIncidentRequest request
+    ) {
+        return dispatchOperations.simulateIncident(request);
+    }
+
+    @PostMapping("/responders/presence")
+    @Operation(
+        summary = "Register or update field responder presence directly from Command Center",
+        description = "Brings a responder unit AVAILABLE or updates its coordinates and triggers waiting incident dispatch."
+    )
+    @ApiResponse(responseCode = "200", description = "Responder unit updated")
+    public ResponderUnit registerResponderPresence(
+        @RequestBody ResponderPresenceEvent event
+    ) {
+        return dispatchOperations.registerResponderPresence(event);
+    }
+
     @GetMapping("/responders")
     @Operation(
         summary = "List all field responders and their live status",

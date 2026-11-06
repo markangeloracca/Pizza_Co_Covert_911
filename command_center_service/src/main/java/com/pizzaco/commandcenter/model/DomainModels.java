@@ -152,6 +152,42 @@ public final class DomainModels {
         String priorityLevel,
         String suspectStatus,
         Boolean clearOperatorReview,
-        String operatorNotes
+        String operatorNotes,
+        Boolean resetDeclinedResponders
+    ) {
+        public TriageOverrideRequest(
+            String incidentCategory,
+            String priorityLevel,
+            String suspectStatus,
+            Boolean clearOperatorReview,
+            String operatorNotes
+        ) {
+            this(
+                incidentCategory,
+                priorityLevel,
+                suspectStatus,
+                clearOperatorReview,
+                operatorNotes,
+                null
+            );
+        }
+    }
+    public record SimulateIncidentRequest(
+        String incidentId,
+        String sourceOrderId,
+        String victimId,
+        String victimName,
+        String victimPhone,
+        String homeAddress,
+        EmergencyContact emergencyContact,
+        String incidentCategory,
+        String priorityLevel,
+        String suspectStatus,
+        List<String> tacticalFlags,
+        List<String> unrecognized,
+        Coordinates coordinates,
+        String fullAddress,
+        String rawCovertNotes,
+        String incidentStatus
     ) {}
 }

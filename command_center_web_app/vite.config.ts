@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 
+const apiGatewayTarget =
+  process.env.VITE_API_GATEWAY_TARGET || 'http://localhost:8080'
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -15,19 +18,19 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api/v1/dispatch': {
-        target: process.env.VITE_COMMAND_CENTER_TARGET || 'http://localhost:8084',
+        target: apiGatewayTarget,
         changeOrigin: true,
       },
       '/api/v1/adapter': {
-        target: process.env.VITE_ADAPTER_TARGET || 'http://localhost:8083',
+        target: apiGatewayTarget,
         changeOrigin: true,
       },
       '/realms': {
-        target: process.env.VITE_KEYCLOAK_URL || 'http://localhost:8081',
+        target: apiGatewayTarget,
         changeOrigin: true,
       },
       '/socket.io': {
-        target: process.env.VITE_SOCKET_IO_TARGET || 'http://localhost:8084',
+        target: apiGatewayTarget,
         ws: true,
         changeOrigin: true,
       },

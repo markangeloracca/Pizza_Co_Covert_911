@@ -211,6 +211,21 @@ stop_process_by_pid_or_port() {
     echo "==> Releasing port ${port} for ${name} (PIDs: ${port_pids//$'\n'/ })..."
     kill ${port_pids} > /dev/null 2>&1 || true
   fi
+
+  local elapsed=0
+  while is_port_listening "${port}" && (( elapsed < 15 )); do
+    sleep 1
+    elapsed=$((elapsed + 1))
+  done
+
+  if is_port_listening "${port}"; then
+    port_pids="$(lsof -tiTCP:"${port}" -sTCP:LISTEN 2>/dev/null || true)"
+    if [[ -n "${port_pids}" ]]; then
+      echo "==> Force-killing ${name} on port ${port} (PIDs: ${port_pids//$'\n'/ })..."
+      kill -9 ${port_pids} > /dev/null 2>&1 || true
+      sleep 1
+    fi
+  fi
 }
 
 stop_all() {
@@ -351,10 +366,47 @@ start_all() {
   echo "To stop all    : ./start-all.sh stop   (or ./stop-all.sh)"
 }
 
+start_services_only() {
+  resolve_java_home
+  echo "=============================================================================="
+  echo " Ensuring Pizza Co. Microservices, API Gateway & Frontends Are Running"
+  echo " JAVA_HOME: ${JAVA_HOME:-<system default>}"
+  echo "=============================================================================="
+
+  start_spring_service "eureka-server" "eureka-server" "8761"
+  wait_for_http "eureka-server" "http://localhost:8761/actuator/health" 90
+
+  start_spring_service "order_service" "order_service" "8082"
+  start_spring_service "order_incident_adapter_service" "order_incident_adapter_service" "8083"
+  start_spring_service "command_center_service" "command_center_service" "8084" "-Dspring-boot.run.profiles=local"
+  start_spring_service "responder_service" "responder_service" "8086"
+  start_spring_service "live_location_service" "live_location_service" "8087"
+
+  stop_process_by_pid_or_port "api-gateway" "8080"
+  start_spring_service "api-gateway" "api-gateway" "8080"
+
+  wait_for_http "order_service" "http://localhost:8082/actuator/health" 90
+  wait_for_http "order_incident_adapter_service" "http://localhost:8083/actuator/health" 90
+  wait_for_http "command_center_service" "http://localhost:8084/actuator/health" 90
+  wait_for_http "responder_service" "http://localhost:8086/actuator/health" 90
+  wait_for_http "live_location_service" "http://localhost:8087/actuator/health" 90
+  wait_for_http "api-gateway" "http://localhost:8080/actuator/health" 90
+
+  start_vite_app "command_center_web_app" "command_center_web_app" "5173"
+  start_vite_app "responder_web_app" "responder_web_app" "5174"
+  start_order_app
+
+  echo ""
+  print_status
+}
+
 ACTION="${1:-start}"
 case "${ACTION}" in
   start)
     start_all
+    ;;
+  services)
+    start_services_only
     ;;
   stop)
     stop_all
@@ -368,7 +420,7 @@ case "${ACTION}" in
     print_status
     ;;
   *)
-    echo "Usage: $0 {start|stop|restart|status}"
+    echo "Usage: $0 {start|services|stop|restart|status}"
     exit 1
     ;;
 esac

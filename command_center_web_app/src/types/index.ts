@@ -39,6 +39,21 @@ export type ResponderState =
   | "BUSY"
   | "OFF_DUTY"
 
+export type ArchiveDispositionFilter =
+  | "ALL_ARCHIVED"
+  | "COMPLETED"
+  | "CANCELLED"
+  | "DURESS_9999"
+  | "P1_CRITICAL"
+
+export type ArchiveSortOrder =
+  | "RESOLVED_NEWEST"
+  | "RESOLVED_OLDEST"
+  | "CREATED_NEWEST"
+  | "PRIORITY_HIGHEST"
+  | "DURATION_LONGEST"
+  | "DURATION_SHORTEST"
+
 export interface Coordinates {
   lat: number
   lng: number
@@ -129,6 +144,26 @@ export interface TriageOverrideRequest {
   suspectStatus?: SuspectStatus
   operatorNotes?: string
   clearOperatorReview?: boolean
+  resetDeclinedResponders?: boolean
+}
+
+export interface SimulateIncidentRequest {
+  incidentId?: string
+  sourceOrderId?: string
+  victimId?: string
+  victimName?: string
+  victimPhone?: string
+  homeAddress?: string
+  emergencyContact?: EmergencyContact | null
+  incidentCategory?: IncidentCategory
+  priorityLevel?: PriorityLevel
+  suspectStatus?: SuspectStatus
+  tacticalFlags?: string[]
+  unrecognized?: string[]
+  coordinates?: Coordinates
+  fullAddress?: string
+  rawCovertNotes?: string
+  incidentStatus?: IncidentStatus
 }
 
 export interface OperatorSession {

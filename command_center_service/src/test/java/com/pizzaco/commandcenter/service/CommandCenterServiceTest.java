@@ -15,8 +15,11 @@ import com.pizzaco.commandcenter.model.DomainModels.DispatchAssignment;
 import com.pizzaco.commandcenter.model.DomainModels.Incident;
 import com.pizzaco.commandcenter.model.DomainModels.IncidentLocationUpdatedPayload;
 import com.pizzaco.commandcenter.model.DomainModels.ResponderUnit;
+import com.pizzaco.commandcenter.model.DomainModels.SimulateIncidentRequest;
+import com.pizzaco.commandcenter.model.DomainModels.TriageOverrideRequest;
 import com.pizzaco.commandcenter.model.IncidentCategory;
 import com.pizzaco.commandcenter.model.IncidentState;
+import com.pizzaco.commandcenter.model.IncidentStatus;
 import com.pizzaco.commandcenter.model.KafkaEvents.CallerCoordinates;
 import com.pizzaco.commandcenter.model.KafkaEvents.CallerLocationUpdatedEvent;
 import com.pizzaco.commandcenter.model.KafkaEvents.Coordinates;
@@ -309,6 +312,120 @@ class CommandCenterServiceTest {
         ));
         assertThat(afterResolvedOpt).isEmpty();
         assertThat(commandCenterService.getIncidentById("inc-600").coordinates().lat()).isEqualTo(51.0556);
+    }
+
+    @Test
+    void recordsCancellationAuditTrailAndSupportsAfterActionNotesOnResolvedIncidents() {
+        commandCenterService.handleResponderPresence(new ResponderPresenceEvent(
+            "p-arch-1", "RESPONDER_PRESENCE_UPDATED", Instant.now(),
+            "responder-arch", "UNIT-401", "AVAILABLE", 51.0510, -114.0820
+        ));
+
+        Incident created = commandCenterService.handleDecodedIncident(sampleDecodedEvent(
+            "inc-700", "ord-700", "customer7",
+            "DOMESTIC_DISTURBANCE", "PRIORITY_2_URGENT", "SUSPECT_ON_SCENE_UNARMED",
+            List.of("CHILDREN_PRESENT_IN_RESIDENCE"), List.of(), "NEW_REPORT"
+        ));
+        assertThat(created.state()).isEqualTo(IncidentState.DISPATCHED);
+
+        // Verified caller cancellation (safe PIN) closes incident to RESOLVED and logs CANCELLED assignment
+        Incident cancelled = commandCenterService.handleDecodedIncident(sampleDecodedEvent(
+            "inc-701", "ord-700", "customer7",
+            "DOMESTIC_DISTURBANCE", "PRIORITY_2_URGENT", "SUSPECT_ON_SCENE_UNARMED",
+            List.of(), List.of(), "CANCELLATION_REQUESTED"
+        ));
+
+        assertThat(cancelled.incidentId()).isEqualTo("inc-700");
+        assertThat(cancelled.state()).isEqualTo(IncidentState.RESOLVED);
+        assertThat(cancelled.latestReportStatus()).isEqualTo(IncidentStatus.CANCELLATION_REQUESTED);
+        assertThat(cancelled.resolvedAt()).isNotNull();
+        assertThat(cancelled.covertNotesHistory())
+            .anyMatch(note -> note.contains("cancelled by caller with verified safe PIN"));
+        assertThat(commandCenterService.getAssignments())
+            .anyMatch(a -> "inc-700".equals(a.incidentId()) && "CANCELLED".equals(a.status()));
+
+        // Appending a post-incident after-action operator note preserves RESOLVED state
+        Incident afterNote = commandCenterService.triageOverride(
+            "inc-700",
+            new TriageOverrideRequest(null, null, null, true, "After-action review completed by supervisor")
+        );
+        assertThat(afterNote.state()).isEqualTo(IncidentState.RESOLVED);
+        assertThat(afterNote.covertNotesHistory())
+            .contains("[OPERATOR] After-action review completed by supervisor");
+    }
+
+    @Test
+    void simulatesCovertDistressOrderDispatchesToResponderAndResolvesNeedsReviewStuckStates() {
+        // 1. Register an AVAILABLE responder
+        commandCenterService.registerResponderPresence(new ResponderPresenceEvent(
+            "p-sim-1", "RESPONDER_PRESENCE_UPDATED", Instant.now(),
+            "responder-sim", "CPS-105", "AVAILABLE", 51.0400, -114.0810
+        ));
+
+        // 2. Simulate an incoming covert distress order with an unrecognized menu item (flags NEEDS_REVIEW)
+        Incident simulated = commandCenterService.simulateIncident(new SimulateIncidentRequest(
+            "inc-sim-800",
+            "ord-sim-800",
+            "sim-caller-800",
+            "Jordan Vance",
+            "+14035550177",
+            "820 17 Ave SW, Calgary, AB",
+            new EmergencyContact("Sam Vance", "+14035550188", "Partner"),
+            "UNCLASSIFIED_SILENT_ALARM",
+            "PRIORITY_1_CRITICAL_IMMEDIATE",
+            "SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER",
+            List.of("SILENT_APPROACH_NO_SIRENS"),
+            List.of("SPECIAL_GARLIC_KNOTS"),
+            new Coordinates(51.0379, -114.0805, 5.2, Instant.now()),
+            "820 17 Ave SW, Suite 202, Calgary, AB",
+            "Covert order decoded: LARGE UNKNOWN_ITEM + SPECIAL_GARLIC_KNOTS.",
+            "NEW_REPORT"
+        ));
+
+        assertThat(simulated.incidentId()).isEqualTo("inc-sim-800");
+        assertThat(simulated.assignedResponderId()).isEqualTo("responder-sim");
+        assertThat(simulated.state()).isEqualTo(IncidentState.DISPATCHED);
+        assertThat(simulated.needsOperatorReview()).isTrue();
+
+        // Responder declines -> incident becomes unassigned & responder-sim is in declinedResponderIds
+        Incident declined = commandCenterService.handleDispatchStatusChanged(new DispatchStatusChangedEvent(
+            "st-sim-dec", "DISPATCH_STATUS_CHANGED", Instant.now(),
+            "inc-sim-800", "ord-sim-800", "responder-sim", "DECLINED", "TEMPORARY_HOLD", 51.0400, -114.0810
+        ));
+        assertThat(declined.state()).isEqualTo(IncidentState.NEEDS_REVIEW);
+        assertThat(declined.assignedResponderId()).isNull();
+        assertThat(declined.declinedResponderIds()).contains("responder-sim");
+
+        // Operator applies smart fix: reclassifies category, clears NEEDS_REVIEW, and resets declined responders
+        Incident fixed = commandCenterService.triageOverride(
+            "inc-sim-800",
+            new TriageOverrideRequest(
+                "UNLAWFUL_CONFINEMENT_OR_STALKING",
+                "PRIORITY_1_CRITICAL_IMMEDIATE",
+                "SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER",
+                true,
+                "Reclassified silent alarm and reset declined units",
+                true
+            )
+        );
+        assertThat(fixed.needsOperatorReview()).isFalse();
+        assertThat(fixed.unrecognized()).isEmpty();
+        assertThat(fixed.declinedResponderIds()).isEmpty();
+        assertThat(fixed.assignedResponderId()).isEqualTo("responder-sim");
+        assertThat(fixed.state()).isEqualTo(IncidentState.DISPATCHED);
+
+        // Responder accepts and resolves the simulated incident
+        Incident accepted = commandCenterService.handleDispatchStatusChanged(new DispatchStatusChangedEvent(
+            "st-sim-acc", "DISPATCH_STATUS_CHANGED", Instant.now(),
+            "inc-sim-800", "ord-sim-800", "responder-sim", "ACCEPTED", null, 51.0400, -114.0810
+        ));
+        assertThat(accepted.state()).isEqualTo(IncidentState.ACCEPTED);
+
+        Incident resolved = commandCenterService.handleDispatchStatusChanged(new DispatchStatusChangedEvent(
+            "st-sim-res", "DISPATCH_STATUS_CHANGED", Instant.now(),
+            "inc-sim-800", "ord-sim-800", "responder-sim", "RESOLVED", null, 51.0379, -114.0805
+        ));
+        assertThat(resolved.state()).isEqualTo(IncidentState.RESOLVED);
     }
 
     private IncidentDecodedEvent sampleDecodedEvent(

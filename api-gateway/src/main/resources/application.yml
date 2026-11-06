@@ -66,6 +66,12 @@ spring:
             allowCredentials: true
             maxAge: 3600
       routes:
+        # Keycloak IAM (port 8081) - OIDC Token & Realm Endpoints
+        - id: keycloak-iam
+          uri: ${KEYCLOAK_URL:http://localhost:8081}
+          predicates:
+            - Path=/realms,/realms/**
+
         # Order Service (port 8082) - Menu, Customer Orders, and Order Status Endpoints
         - id: order-service
           uri: ${ORDER_SERVICE_URL:http://localhost:8082}
