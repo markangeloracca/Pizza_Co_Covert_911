@@ -32,6 +32,7 @@ public class ResponderDispatchService implements ResponderDispatchOperations {
     private final DispatchStatusEventPublisher dispatchStatusPublisher;
     private final ResponderDispatchNotifier notifier;
     private final ResponderDispatchRepository dispatchRepository;
+    private final ResponderActivityLogger activityLogger;
     private final Map<String, ResponderDispatch> dispatches =
         new ConcurrentHashMap<>();
     private static final class ResponderDispatch {
@@ -73,7 +74,8 @@ public class ResponderDispatchService implements ResponderDispatchOperations {
             presencePublisher,
             dispatchStatusPublisher,
             notifier,
-            null
+            null,
+            new ResponderActivityLogger()
         );
     }
     @Autowired
@@ -81,12 +83,14 @@ public class ResponderDispatchService implements ResponderDispatchOperations {
         ResponderPresenceEventPublisher presencePublisher,
         DispatchStatusEventPublisher dispatchStatusPublisher,
         ResponderDispatchNotifier notifier,
-        ResponderDispatchRepository dispatchRepository
+        ResponderDispatchRepository dispatchRepository,
+        ResponderActivityLogger activityLogger
     ) {
         this.presencePublisher = presencePublisher;
         this.dispatchStatusPublisher = dispatchStatusPublisher;
         this.notifier = notifier;
         this.dispatchRepository = dispatchRepository;
+        this.activityLogger = activityLogger != null ? activityLogger : new ResponderActivityLogger();
         restoreDispatches();
     }
     public <P extends ResponderPresenceEventPublisher
@@ -127,7 +131,18 @@ public class ResponderDispatchService implements ResponderDispatchOperations {
             request != null ? request.lng() : null
         );
         presencePublisher.publishResponderPresence(event);
+        activityLogger.logPresenceUpdate(responderId, normalizedStatus, event.lat(), event.lng(), event.occurredAt());
         return event;
+    }
+    @Override
+    public void recordLogin(String responderId) {
+        activityLogger.logLogin(responderId, Instant.now());
+    }
+    @Override
+    public void recordLogout(String responderId, String responderName, String responderCallsign) {
+        Instant now = Instant.now();
+        activityLogger.logLogout(responderId, now);
+        activityLogger.archiveShift(responderId, responderName, responderCallsign, now);
     }
     @Override
     public synchronized void recordAssignedDispatch(
@@ -154,6 +169,15 @@ public class ResponderDispatchService implements ResponderDispatchOperations {
                 other.updatedAt = now;
                 saveDispatch(other);
                 notifier.dispatchRevoked(other.view());
+                activityLogger.logDispatchEvent(
+                    other.assignment.responderId(),
+                    other.assignment.incidentId(),
+                    DispatchLifecycle.REASSIGNED.name(),
+                    "Reassigned to another responder",
+                    null,
+                    null,
+                    now
+                );
                 log.info(
                     "Incident {} reassigned away from responder {}",
                     assignedEvent.incidentId(),
@@ -171,6 +195,9 @@ public class ResponderDispatchService implements ResponderDispatchOperations {
             existing.updatedAt = now;
             saveDispatch(existing);
             notifier.dispatchUpdated(existing.view());
+            activityLogger.logDispatchEvent(
+                assignedEvent.responderId(), assignedEvent.incidentId(), "DISPATCH_UPDATED", null, null, null, now
+            );
             return;
         }
         ResponderDispatch dispatch = new ResponderDispatch();
@@ -187,6 +214,15 @@ public class ResponderDispatchService implements ResponderDispatchOperations {
         saveDispatch(dispatch);
         dispatches.put(key, dispatch);
         notifier.dispatchAssigned(dispatch.view());
+        activityLogger.logDispatchEvent(
+            assignedEvent.responderId(),
+            assignedEvent.incidentId(),
+            DispatchLifecycle.DISPATCHED.name(),
+            null,
+            null,
+            null,
+            dispatch.receivedAt
+        );
     }
     @Override
     public List<ResponderDispatchView> getDispatchesForResponder(
@@ -324,6 +360,12 @@ public class ResponderDispatchService implements ResponderDispatchOperations {
         dispatch.updatedAt = event.occurredAt();
         saveDispatch(dispatch);
         notifier.dispatchUpdated(dispatch.view());
+        activityLogger.logDispatchEvent(
+            responderId, assigned.incidentId(), next.name(), reason, lat, lng, event.occurredAt()
+        );
+        if (next == DispatchLifecycle.RESOLVED) {
+            activityLogger.archiveResolvedIncident(dispatch.view());
+        }
         return event;
     }
     private void moveTo(

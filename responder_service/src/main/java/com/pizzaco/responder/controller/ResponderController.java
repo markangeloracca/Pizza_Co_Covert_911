@@ -1,6 +1,8 @@
 package com.pizzaco.responder.controller;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -43,6 +45,31 @@ public class ResponderController {
     ) {
         this.responderDispatchOperations = responderDispatchOperations;
         this.notificationHub = notificationHub;
+    }
+
+    @PostMapping("/session/login")
+    @Operation(
+        summary = "Log the start of a responder's shift",
+        description = "Called right after sign-in. Marks the start of the shift that /session/logout will later archive."
+    )
+    public Map<String, Object> logSessionLogin(@RequestHeader("X-User-Id") String responderId) {
+        responderDispatchOperations.recordLogin(responderId);
+        return Map.of("status", "logged", "eventType", "LOGIN", "responderId", responderId, "occurredAt", Instant.now().toString());
+    }
+
+    @PostMapping("/session/logout")
+    @Operation(
+        summary = "Log the end of a responder's shift and archive the full action report",
+        description = "Called right before sign-out, while the token is still valid. Archives everything logged "
+            + "since the matching /session/login into responder_shift_archive."
+    )
+    public Map<String, Object> logSessionLogout(
+        @RequestHeader("X-User-Id") String responderId,
+        @RequestHeader(value = "X-User-Name", required = false) String responderName,
+        @RequestHeader(value = "X-Responder-Callsign", required = false) String callsign
+    ) {
+        responderDispatchOperations.recordLogout(responderId, responderName, callsign);
+        return Map.of("status", "logged", "eventType", "LOGOUT", "responderId", responderId, "occurredAt", Instant.now().toString());
     }
 
     @PostMapping("/presence")

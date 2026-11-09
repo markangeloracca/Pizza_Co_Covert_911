@@ -18,6 +18,12 @@ public interface ResponderDispatchOperations {
         ResponderPresenceRequest request
     );
 
+    /** Logs the start of a responder's shift (sign-in). */
+    void recordLogin(String responderId);
+
+    /** Logs the end of a responder's shift (sign-out) and archives the full shift action report. */
+    void recordLogout(String responderId, String responderName, String responderCallsign);
+
     void recordAssignedDispatch(DispatchAssignedEvent assignedEvent);
 
     /** The responder's dispatches: active ones first, then newest. */

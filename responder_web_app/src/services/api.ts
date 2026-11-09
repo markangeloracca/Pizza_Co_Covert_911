@@ -53,6 +53,16 @@ export function fetchDispatches(): Promise<Dispatch[]> {
   return request('/api/v1/responders/dispatches')
 }
 
+/** Logs the start of the shift; call right after sign-in succeeds. */
+export function logSessionLogin(): Promise<unknown> {
+  return request('/api/v1/responders/session/login', { method: 'POST' })
+}
+
+/** Logs the end of the shift and archives its full action report; call before the Keycloak sign-out request. */
+export function logSessionLogout(): Promise<unknown> {
+  return request('/api/v1/responders/session/logout', { method: 'POST' })
+}
+
 export function updatePresence(onDuty: boolean, location: Coordinates | null): Promise<unknown> {
   return request('/api/v1/responders/presence', {
     method: 'POST',
