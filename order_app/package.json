@@ -5,6 +5,7 @@
   "dependencies": {
     "@expo/ui": "~58.0.22",
     "@shopify/flash-list": "2.3.2",
+    "@stripe/stripe-identity-react-native": "^0.9.0",
     "expo": "~58.0.17",
     "expo-constants": "~58.0.13",
     "expo-device": "~58.0.5",
@@ -36,11 +37,11 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "start": "expo start",
+    "start": "expo start --port 8085",
     "reset-project": "node ./scripts/reset-project.js",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
-    "web": "expo start --web",
+    "android": "expo start --android --port 8085",
+    "ios": "expo start --ios --port 8085",
+    "web": "expo start --web --port 8085",
     "lint": "expo lint"
   },
   "private": true

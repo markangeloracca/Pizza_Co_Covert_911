@@ -10,7 +10,10 @@
     "ios": {
       "icon": "./assets/expo.icon",
       "supportsTablet": true,
-      "bundleIdentifier": "com.pizzaco.orderapp"
+      "bundleIdentifier": "com.pizzaco.orderapp",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Pizza Co. uses the camera to take a picture of your ID when you verify your account."
+      }
     },
     "android": {
       "package": "com.pizzaco.orderapp",
@@ -43,7 +46,8 @@
           "locationWhenInUsePermission": "Pizza Co. uses your location to set your delivery address and show your order on the map."
         }
       ],
-      "expo-maps"
+      "expo-maps",
+      "./plugins/withMaterialTheme"
     ],
     "experiments": {
       "typedRoutes": true,

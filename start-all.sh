@@ -11,8 +11,10 @@
 #      - order_incident_adapter_service (port 8083, Swagger UI enabled)
 #      - command_center_service (port 8084)
 #      - responder_service (port 8086, Swagger UI enabled)
+#      - identity_service (port 8088, Swagger UI enabled)
 #      - api-gateway (port 8080)
-#   5. Frontend Applications:
+#   5. Stripe webhook forwarding for identity_service (only with a local secrets file)
+#   6. Frontend Applications:
 #      - command_center_web_app (Vite React, port 5173)
 #      - responder_web_app (Vite React, port 5174)
 #      - order_app (Expo React Native Metro bundler, port 8085)
@@ -21,6 +23,15 @@
 #   ./start-all.sh          # Start all infrastructure, backend services, and frontends
 #   ./start-all.sh stop     # Stop all running apps and Docker containers
 #   ./start-all.sh status   # Display health/running status of every component
+#
+# Local secrets:
+#   Keys are read from ~/.pizzaco/stripe.env (override with PIZZA_SECRETS_FILE).
+#   That file lives outside the repo so it can never be committed. See
+#   stripe.env.example for what goes in it. Without a Stripe key the stack still
+#   comes up, but identity checks run against an in-memory provider that passes
+#   everything -- see the Identity Service row in the status table.
+#   IDENTITY_SESSION_KEY is generated on first run; the Stripe keys are not,
+#   because they need a human with a Stripe account.
 # ==============================================================================
 
 set -euo pipefail
@@ -31,6 +42,65 @@ LOG_DIR="${ROOT_DIR}/.logs"
 COMPOSE_FILE="${ROOT_DIR}/infra/docker-compose.yml"
 
 mkdir -p "${PID_DIR}" "${LOG_DIR}"
+
+# ------------------------------------------------------------------------------
+# Local developer secrets
+# ------------------------------------------------------------------------------
+# Services are started with nohup from this script, so they inherit whatever
+# environment it was run with. Keys therefore have to be loaded here or they are
+# simply absent, and absence is silent: identity_service falls back to an
+# in-memory provider that reports every check as passed. That is the right
+# behaviour for a teammate with no Stripe account, and badly misleading if you
+# believe you are testing the real thing -- so which mode is live is announced on
+# startup and shown in the status table, not left in a log file.
+SECRETS_FILE="${PIZZA_SECRETS_FILE:-${HOME}/.pizzaco/stripe.env}"
+
+# The identity webhook is deliberately not routed through the gateway, so the
+# forwarder points straight at the service.
+IDENTITY_WEBHOOK_URL="localhost:8088/api/v1/identity/webhook"
+STRIPE_IDENTITY_EVENTS="identity.verification_session.verified,identity.verification_session.requires_input,identity.verification_session.processing,identity.verification_session.canceled"
+
+if [[ -f "${SECRETS_FILE}" ]]; then
+  # shellcheck disable=SC1090
+  source "${SECRETS_FILE}"
+fi
+
+# The AES key that encrypts session ids at rest is ours, not the provider's, and
+# it protects nothing but this machine's own database -- so there is no shared
+# value to distribute and no reason to make a teammate find out it exists. Left
+# unset, identity_service starts healthy and then throws on the first check,
+# which reads to the customer as an ordinary "please try again" and to the
+# developer as nothing at all. Generating one removes that whole class of
+# confusion from a fresh clone.
+#
+# Written once and kept: a key regenerated per run would leave every stored row
+# undecryptable.
+ensure_session_key() {
+  [[ -n "${IDENTITY_SESSION_KEY:-}" ]] && return 0
+
+  echo "==> Generating IDENTITY_SESSION_KEY into ${SECRETS_FILE} (first run on this machine)"
+  mkdir -p "$(dirname "${SECRETS_FILE}")"
+  touch "${SECRETS_FILE}"
+  chmod 600 "${SECRETS_FILE}"
+  printf 'export IDENTITY_SESSION_KEY=%s\n' "$(openssl rand -base64 32)" >> "${SECRETS_FILE}"
+  # shellcheck disable=SC1090
+  source "${SECRETS_FILE}"
+}
+
+# "stripe" when a real key is loaded, "demo" when checks would be faked.
+identity_mode() {
+  if [[ -n "${STRIPE_SECRET_KEY:-}" ]]; then echo "stripe"; else echo "demo"; fi
+}
+
+announce_identity_mode() {
+  if [[ "$(identity_mode)" == "stripe" ]]; then
+    echo "==> Identity: live Stripe key loaded from ${SECRETS_FILE}"
+  else
+    echo "==> Identity: NO STRIPE KEY FOUND — account checks will use the in-memory"
+    echo "    provider, which passes every check without verifying anything."
+    echo "    To run real checks, put STRIPE_SECRET_KEY in ${SECRETS_FILE}"
+  fi
+}
 
 # ------------------------------------------------------------------------------
 # Auto-detect JAVA_HOME (Java 17 preferred) and Maven binary
@@ -104,15 +174,36 @@ remove_existing_containers() {
 }
 
 ensure_postgres_databases() {
-  echo "==> Ensuring PostgreSQL databases (keycloak_db, auth_db, order_db, command_center_db, responder_db, live_location_db) exist..."
+  # The databases are declared in infra/postgres/init-db.sql, but that script only
+  # runs when the Docker volume is first created. A volume that predates a newly
+  # added database never gets it, and the owning service then dies on Flyway with
+  # "database ... does not exist". So read the list from init-db.sql -- the single
+  # source of truth -- and create whatever is missing.
+  local init_sql="${ROOT_DIR}/infra/postgres/init-db.sql"
+  local databases=()
+  while read -r db; do
+    [[ -n "${db}" ]] && databases+=("${db}")
+  done < <(sed -nE 's/^[[:space:]]*CREATE DATABASE[[:space:]]+([A-Za-z0-9_]+)[[:space:]]*;.*/\1/p' "${init_sql}")
+
+  echo "==> Ensuring PostgreSQL databases exist: ${databases[*]}"
   until docker exec pizza-co-postgres pg_isready -U pizzaco -d postgres > /dev/null 2>&1; do
     sleep 1
   done
 
-  for db in keycloak_db auth_db order_db command_center_db responder_db live_location_db; do
-    docker exec pizza-co-postgres psql -U pizzaco -d postgres -tc \
-      "SELECT 1 FROM pg_database WHERE datname = '${db}'" | grep -q 1 \
-      || docker exec pizza-co-postgres psql -U pizzaco -d postgres -c "CREATE DATABASE ${db};" > /dev/null
+  # Read the answer into a variable rather than piping it into grep. Under
+  # `pipefail` a pipe here is a trap: `grep -q` exits the moment it matches,
+  # psql dies on SIGPIPE mid-write, and the pipeline reports that failure even
+  # though the match succeeded -- so an existing database looks missing, the
+  # CREATE below runs, and `set -e` kills the whole startup over a database
+  # that was there all along. It is a race on psql's last write, so it only
+  # bites sometimes.
+  local exists
+  for db in "${databases[@]}"; do
+    exists="$(docker exec pizza-co-postgres psql -U pizzaco -d postgres -tAc \
+      "SELECT 1 FROM pg_database WHERE datname = '${db}'")"
+    if [[ "${exists}" != "1" ]]; then
+      docker exec pizza-co-postgres psql -U pizzaco -d postgres -c "CREATE DATABASE ${db};" > /dev/null
+    fi
   done
 }
 
@@ -165,6 +256,44 @@ start_vite_app() {
   )
 }
 
+# Keeps webhooks arriving without anyone holding a terminal open. This is an
+# optimisation, not a dependency: currentStatus polls the provider while a
+# session can still move, so a check settles even with no forwarder running.
+# It just settles on the next poll instead of the moment Stripe knows.
+start_stripe_listener() {
+  local name="stripe_listen"
+  local pid_file="${PID_DIR}/${name}.pid"
+  local log_file="${LOG_DIR}/${name}.log"
+  local stripe_bin
+
+  if [[ -z "${STRIPE_SECRET_KEY:-}" ]]; then
+    return 0
+  fi
+
+  stripe_bin="$(command -v stripe 2>/dev/null || true)"
+  if [[ -z "${stripe_bin}" && -x "${HOME}/.local/bin/stripe" ]]; then
+    stripe_bin="${HOME}/.local/bin/stripe"
+  fi
+  if [[ -z "${stripe_bin}" ]]; then
+    echo "==> Stripe CLI not installed; skipping webhook forwarding."
+    echo "    Checks still settle by polling, just a little later."
+    return 0
+  fi
+
+  if [[ -f "${pid_file}" ]] && kill -0 "$(cat "${pid_file}")" > /dev/null 2>&1; then
+    echo "==> ${name} is already running."
+    return 0
+  fi
+
+  echo "==> Starting Stripe webhook forwarding to ${IDENTITY_WEBHOOK_URL} (logs: .logs/${name}.log)..."
+  nohup "${stripe_bin}" listen \
+    --api-key "${STRIPE_SECRET_KEY}" \
+    --events "${STRIPE_IDENTITY_EVENTS}" \
+    --forward-to "${IDENTITY_WEBHOOK_URL}" \
+    > "${log_file}" 2>&1 &
+  echo $! > "${pid_file}"
+}
+
 start_order_app() {
   local name="order_app"
   local dir="${ROOT_DIR}/order_app"
@@ -193,6 +322,21 @@ start_order_app() {
     CI=1 nohup npx expo start --port "${port}" > "${log_file}" 2>&1 &
     echo $! > "${pid_file}"
   )
+}
+
+# The Stripe forwarder opens an outbound connection and listens on nothing, so
+# it can only be found by its pid file.
+stop_process_by_pid() {
+  local name="$1"
+  local pid_file="${PID_DIR}/${name}.pid"
+  [[ -f "${pid_file}" ]] || return 0
+  local pid
+  pid="$(cat "${pid_file}")"
+  if kill -0 "${pid}" > /dev/null 2>&1; then
+    echo "==> Stopping ${name} (PID ${pid})..."
+    kill "${pid}" > /dev/null 2>&1 || true
+  fi
+  rm -f "${pid_file}"
 }
 
 stop_process_by_pid_or_port() {
@@ -238,11 +382,13 @@ stop_all() {
   echo " Stopping All Pizza Co. Services, Frontends, and Docker Containers"
   echo "=============================================================================="
 
+  stop_process_by_pid "stripe_listen"
   stop_process_by_pid_or_port "order_app" "${ORDER_APP_PORT:-8085}"
   stop_process_by_pid_or_port "responder_web_app" "5174"
   stop_process_by_pid_or_port "command_center_web_app" "5173"
   stop_process_by_pid_or_port "api-gateway" "8080"
   stop_process_by_pid_or_port "live_location_service" "8087"
+  stop_process_by_pid_or_port "identity_service" "8088"
   stop_process_by_pid_or_port "responder_service" "8086"
   stop_process_by_pid_or_port "command_center_service" "8084"
   stop_process_by_pid_or_port "order_incident_adapter_service" "8083"
@@ -276,6 +422,24 @@ print_status() {
     printf "%-32s %-10s %-12s %s\n" "${label}" "${port}" "${status}" "${url}"
   }
 
+  check_row_pid() {
+    local label="$1"
+    local name="$2"
+    local detail="$3"
+    local status="STOPPED"
+    local pid_file="${PID_DIR}/${name}.pid"
+    if [[ -f "${pid_file}" ]] && kill -0 "$(cat "${pid_file}")" > /dev/null 2>&1; then
+      status="RUNNING"
+    fi
+    printf "%-32s %-10s %-12s %s\n" "${label}" "-" "${status}" "${detail}"
+  }
+
+  # RUNNING alone would not say whether checks are real, so the mode is in the label.
+  local identity_label="Identity Service (Stripe)"
+  if [[ "$(identity_mode)" != "stripe" ]]; then
+    identity_label="Identity Service (DEMO/NO KEY)"
+  fi
+
   check_row "PostgreSQL (Docker)"            "${POSTGRES_PORT:-5432}" "jdbc:postgresql://localhost:${POSTGRES_PORT:-5432}/"
   check_row "Redis (Docker)"                 "6379"                   "redis://localhost:6379"
   check_row "Apache Kafka (KRaft Docker)"    "9092"                   "localhost:9092"
@@ -288,9 +452,11 @@ print_status() {
   check_row "Command Center Service"         "8084"                   "http://localhost:8084/actuator/health"
   check_row "Responder Service (+ Swagger)"  "8086"                   "http://localhost:8086/swagger-ui.html"
   check_row "Live Location Service (+Swag)"  "8087"                   "http://localhost:8087/swagger-ui.html"
+  check_row "${identity_label}"              "8088"                   "http://localhost:8088/swagger-ui.html"
   check_row "Command Center Web App"         "5173"                   "http://localhost:5173"
   check_row "Responder Web App"              "5174"                   "http://localhost:5174"
   check_row "Order App (Expo Metro)"          "${ORDER_APP_PORT:-8085}" "http://localhost:${ORDER_APP_PORT:-8085}"
+  check_row_pid "Stripe Webhook Forwarding"  "stripe_listen"          "-> ${IDENTITY_WEBHOOK_URL}"
   echo "=============================================================================="
 }
 
@@ -302,6 +468,9 @@ start_all() {
   echo "=============================================================================="
 
   # 1. Start Docker Infrastructure (Postgres, Redis, Kafka, kafka-init, Kafka UI, Keycloak)
+  echo ""
+  ensure_session_key
+  announce_identity_mode
   echo ""
   echo "[1/5] Starting Docker Infrastructure (Kafka, Keycloak, Postgres, Redis)..."
   remove_existing_containers
@@ -338,6 +507,7 @@ start_all() {
   echo "[4/5] Starting Spring Boot Microservices & API Gateway..."
   stop_process_by_pid_or_port "api-gateway" "8080"
   stop_process_by_pid_or_port "live_location_service" "8087"
+  stop_process_by_pid_or_port "identity_service" "8088"
   stop_process_by_pid_or_port "responder_service" "8086"
   stop_process_by_pid_or_port "command_center_service" "8084"
   stop_process_by_pid_or_port "order_incident_adapter_service" "8083"
@@ -348,6 +518,7 @@ start_all() {
   start_spring_service "command_center_service" "command_center_service" "8084" "-Dspring-boot.run.profiles=local"
   start_spring_service "responder_service" "responder_service" "8086"
   start_spring_service "live_location_service" "live_location_service" "8087"
+  start_spring_service "identity_service" "identity_service" "8088"
   start_spring_service "api-gateway" "api-gateway" "8080"
 
   wait_for_http "order_service" "http://localhost:8082/actuator/health" 90
@@ -355,6 +526,8 @@ start_all() {
   wait_for_http "command_center_service" "http://localhost:8084/actuator/health" 90
   wait_for_http "responder_service" "http://localhost:8086/actuator/health" 90
   wait_for_http "live_location_service" "http://localhost:8087/actuator/health" 90
+  wait_for_http "identity_service" "http://localhost:8088/actuator/health" 90
+  start_stripe_listener
   wait_for_http "api-gateway" "http://localhost:8080/actuator/health" 90
 
   # 5. Start Frontend Applications
@@ -386,6 +559,7 @@ start_services_only() {
   start_spring_service "command_center_service" "command_center_service" "8084" "-Dspring-boot.run.profiles=local"
   start_spring_service "responder_service" "responder_service" "8086"
   start_spring_service "live_location_service" "live_location_service" "8087"
+  start_spring_service "identity_service" "identity_service" "8088"
 
   stop_process_by_pid_or_port "api-gateway" "8080"
   start_spring_service "api-gateway" "api-gateway" "8080"
@@ -395,6 +569,8 @@ start_services_only() {
   wait_for_http "command_center_service" "http://localhost:8084/actuator/health" 90
   wait_for_http "responder_service" "http://localhost:8086/actuator/health" 90
   wait_for_http "live_location_service" "http://localhost:8087/actuator/health" 90
+  wait_for_http "identity_service" "http://localhost:8088/actuator/health" 90
+  start_stripe_listener
   wait_for_http "api-gateway" "http://localhost:8080/actuator/health" 90
 
   start_vite_app "command_center_web_app" "command_center_web_app" "5173"

@@ -29,3 +29,7 @@ CLAUDE.md
 .DS_Store
 .pids/
 .logs/
+
+# Local secrets for identity_service. The real file belongs in ~/.pizzaco/,
+# but guard against a copy landing here. stripe.env.example is committed.
+stripe.env
