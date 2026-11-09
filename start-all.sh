@@ -15,7 +15,7 @@
 #   5. Frontend Applications:
 #      - command_center_web_app (Vite React, port 5173)
 #      - responder_web_app (Vite React, port 5174)
-#      - order_app (Expo React Native web/metro, port 8085)
+#      - order_app (Expo React Native Metro bundler, port 8085)
 #
 # Usage:
 #   ./start-all.sh          # Start all infrastructure, backend services, and frontends
@@ -182,10 +182,15 @@ start_order_app() {
     (cd "${dir}" && npm install > "${LOG_DIR}/${name}-npm-install.log" 2>&1)
   fi
 
-  echo "==> Starting ${name} (Expo) on http://localhost:${port} (logs: .logs/${name}.log)..."
+  # Metro dev server (not --web): the app depends on native-only modules (expo-maps,
+  # Stripe Identity) that do not render in a browser. Press i / a in the log, or scan
+  # the QR, to open the development build.
+  #
+  # --port is mandatory: Expo's default 8081 is Keycloak's host port.
+  echo "==> Starting ${name} (Expo Metro) on http://localhost:${port} (logs: .logs/${name}.log)..."
   (
     cd "${dir}"
-    CI=1 nohup npx expo start --web --port "${port}" > "${log_file}" 2>&1 &
+    CI=1 nohup npx expo start --port "${port}" > "${log_file}" 2>&1 &
     echo $! > "${pid_file}"
   )
 }
@@ -285,7 +290,7 @@ print_status() {
   check_row "Live Location Service (+Swag)"  "8087"                   "http://localhost:8087/swagger-ui.html"
   check_row "Command Center Web App"         "5173"                   "http://localhost:5173"
   check_row "Responder Web App"              "5174"                   "http://localhost:5174"
-  check_row "Order App (Expo Web/Metro)"     "${ORDER_APP_PORT:-8085}" "http://localhost:${ORDER_APP_PORT:-8085}"
+  check_row "Order App (Expo Metro)"          "${ORDER_APP_PORT:-8085}" "http://localhost:${ORDER_APP_PORT:-8085}"
   echo "=============================================================================="
 }
 

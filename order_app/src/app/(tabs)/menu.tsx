@@ -14,6 +14,7 @@ import { Brand, Button, Icon, SectionLabel } from '@/components/ui';
 import { Radii, Spacing } from '@/constants/theme';
 import { MenuItemCard } from '@/features/menu/MenuItemCard';
 import { useTheme } from '@/hooks/use-theme';
+import { useEnsureCodebook } from '@/store/codebook';
 import { useMenuItems, useMenuStore } from '@/store/menu';
 import { useSessionStore } from '@/store/session';
 
@@ -29,6 +30,9 @@ export default function MenuScreen() {
   const load = useMenuStore((s) => s.load);
 
   const [query, setQuery] = useState('');
+
+  // Guide lines for swipe-to-peek; silent if it fails.
+  useEnsureCodebook();
 
   // Fetch once on mount; abort if we leave before it resolves.
   useEffect(() => {

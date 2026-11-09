@@ -4,17 +4,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import {
-  Button,
-  GlassSurface,
-  Icon,
-  QuantityStepper,
-  SectionLabel,
-  SelectableRow,
-} from '@/components/ui';
+import { Button, GlassSurface, Icon, QuantityStepper, SectionLabel } from '@/components/ui';
 import { FOOD_BLURHASH, Radii, Spacing } from '@/constants/theme';
+import { OptionPeekRow } from '@/features/menu/OptionPeekRow';
 import { useTheme } from '@/hooks/use-theme';
 import { useCartStore } from '@/store/cart';
+import { useEnsureCodebook } from '@/store/codebook';
 import {
   resolveOptions,
   useMenuCrusts,
@@ -24,13 +19,7 @@ import {
   useMenuSizes,
   useMenuStore,
 } from '@/store/menu';
-import type { MenuOption } from '@/types/menu';
-import { formatAddCents, formatCents } from '@/utils/money';
-
-/** Show a surcharge label only when the option actually costs extra. */
-function priceLabel(option: MenuOption): string | undefined {
-  return option.priceCents > 0 ? formatAddCents(option.priceCents) : undefined;
-}
+import { formatCents } from '@/utils/money';
 
 export default function CustomizeItem() {
   const theme = useTheme();
@@ -51,6 +40,9 @@ export default function CustomizeItem() {
   const [sizeCode, setSizeCode] = useState<string | null>(null);
   const [crustCode, setCrustCode] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+
+  // Guide lines for swipe-to-peek; silent if it fails.
+  useEnsureCodebook();
 
   // Cold entry (deep link / reload) before the menu was ever fetched.
   useEffect(() => {
@@ -138,11 +130,9 @@ export default function CustomizeItem() {
             <SectionLabel>SIZE</SectionLabel>
             <View style={styles.rows}>
               {sizes.map((o) => (
-                <SelectableRow
+                <OptionPeekRow
                   key={o.code}
-                  icon={o.icon}
-                  label={o.name}
-                  priceLabel={priceLabel(o)}
+                  option={o}
                   selected={size?.code === o.code}
                   onToggle={() => setSizeCode(o.code)}
                 />
@@ -154,11 +144,9 @@ export default function CustomizeItem() {
             <SectionLabel>CRUST</SectionLabel>
             <View style={styles.rows}>
               {crusts.map((o) => (
-                <SelectableRow
+                <OptionPeekRow
                   key={o.code}
-                  icon={o.icon}
-                  label={o.name}
-                  priceLabel={priceLabel(o)}
+                  option={o}
                   selected={crust?.code === o.code}
                   onToggle={() => setCrustCode(o.code)}
                 />
@@ -171,11 +159,9 @@ export default function CustomizeItem() {
               <SectionLabel>ADD-ONS</SectionLabel>
               <View style={styles.rows}>
                 {addOns.map((o) => (
-                  <SelectableRow
+                  <OptionPeekRow
                     key={o.code}
-                    icon={o.icon}
-                    label={o.name}
-                    priceLabel={priceLabel(o)}
+                    option={o}
                     selected={selected.has(o.code)}
                     onToggle={() => toggle(o.code)}
                   />
@@ -189,11 +175,9 @@ export default function CustomizeItem() {
               <SectionLabel>EXTRAS</SectionLabel>
               <View style={styles.rows}>
                 {extras.map((o) => (
-                  <SelectableRow
+                  <OptionPeekRow
                     key={o.code}
-                    icon={o.icon}
-                    label={o.name}
-                    priceLabel={priceLabel(o)}
+                    option={o}
                     selected={selected.has(o.code)}
                     onToggle={() => toggle(o.code)}
                   />

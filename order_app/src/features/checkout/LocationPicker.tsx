@@ -8,7 +8,7 @@
  *
  * Why a centre overlay instead of a draggable marker: it is smooth, has no
  * native marker-drag jank, and reads as an ordinary "set your delivery spot"
- * control — in character for a food app (CLAUDE.md covertness). The precise
+ * control — in character for a food app (covertness). The precise
  * coordinate it captures is exactly what downstream map consumers need; the
  * picker itself attaches no meaning to it.
  */

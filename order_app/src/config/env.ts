@@ -4,7 +4,7 @@
  * Values come from `EXPO_PUBLIC_*` environment variables (Expo inlines these
  * at build time). Copy `.env.example` to `.env` and adjust for your machine.
  *
- * Boundary rule (CLAUDE.md): the app talks to the backend ONLY over REST,
+ * Boundary rule: the app talks to the backend ONLY over REST,
  * through the API gateway — everything funnels through `API_BASE_URL`. The one
  * exception is authentication, which goes directly to Keycloak's token
  * endpoint to obtain the bearer the gateway then requires.

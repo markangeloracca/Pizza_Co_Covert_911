@@ -12,28 +12,18 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { orderService } from '@/api';
-import {
-  Button,
-  Card,
-  GlassSurface,
-  Icon,
-  SectionLabel,
-  SelectableRow,
-  TextField,
-} from '@/components/ui';
+import { Button, Card, GlassSurface, Icon, SectionLabel, TextField } from '@/components/ui';
 import { Radii, Spacing } from '@/constants/theme';
 import { LocationPicker, type PickedLocation } from '@/features/checkout/LocationPicker';
+import { OptionPeekRow } from '@/features/menu/OptionPeekRow';
 import { useTheme } from '@/hooks/use-theme';
 import { useActiveOrderLocationStore } from '@/store/activeOrderLocation';
 import { toOrderItems, useCartStore, useCartSubtotal } from '@/store/cart';
-import {
-  resolveOptions,
-  useMenuOrderAddOns,
-  useMenuStore,
-} from '@/store/menu';
+import { useEnsureCodebook } from '@/store/codebook';
+import { resolveOptions, useMenuOrderAddOns, useMenuStore } from '@/store/menu';
 import { useIsSignedIn } from '@/store/session';
 import type { OrderDraft } from '@/types/order';
-import { formatAddCents, formatCents } from '@/utils/money';
+import { formatCents } from '@/utils/money';
 
 const DELIVERY_FEE_CENTS = 299;
 /** Accuracy (m) attributed to a coordinate derived from a typed address. */
@@ -76,17 +66,20 @@ export default function Checkout() {
   const [unit, setUnit] = useState('');
   const [accessCode, setAccessCode] = useState('');
   const [notes, setNotes] = useState('');
-  const [selectedAddOns, setSelectedAddOns] = useState<ReadonlySet<string>>(
-    new Set()
-  );
+  const [selectedAddOns, setSelectedAddOns] = useState<ReadonlySet<string>>(new Set());
   const [picked, setPicked] = useState<PickedLocation | null>(null);
   // A coordinate pushed down to the map so it can recentre the pin when the
   // customer edits the address field by hand (field → map). A fresh object is
   // set on every blur so the picker re-centres even on the same text.
-  const [focusPoint, setFocusPoint] =
-    useState<{ latitude: number; longitude: number } | null>(null);
+  const [focusPoint, setFocusPoint] = useState<{
+    latitude: number;
+    longitude: number;
+  } | null>(null);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Guide lines for swipe-to-peek; silent if it fails.
+  useEnsureCodebook();
 
   // Map → field. The pin is the source of truth for the delivery point: keep
   // the address field in step with wherever the map settles, so what the
@@ -126,8 +119,7 @@ export default function Checkout() {
   const addOnTotal = chosenAddOns.reduce((s, o) => s + o.priceCents, 0);
   const total = subtotal + addOnTotal + DELIVERY_FEE_CENTS;
 
-  const canPlace =
-    address.trim().length > 4 && lines.length > 0 && signedIn && !placing;
+  const canPlace = address.trim().length > 4 && lines.length > 0 && signedIn && !placing;
 
   const handlePlaceOrder = async () => {
     if (!canPlace) return;
@@ -230,11 +222,9 @@ export default function Checkout() {
             <SectionLabel>ADD TO YOUR ORDER</SectionLabel>
             <View style={styles.rows}>
               {orderAddOns.map((o) => (
-                <SelectableRow
+                <OptionPeekRow
                   key={o.code}
-                  icon={o.icon}
-                  label={o.name}
-                  priceLabel={o.priceCents > 0 ? formatAddCents(o.priceCents) : undefined}
+                  option={o}
                   selected={selectedAddOns.has(o.code)}
                   onToggle={() => toggleAddOn(o.code)}
                 />

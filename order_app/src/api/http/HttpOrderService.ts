@@ -9,11 +9,11 @@
  *
  * The only headers this adapter adds are a per-placement `Idempotency-Key`
  * (a retried placement must never create a duplicate order — losing or
- * doubling an order is the worst failure mode for a possible emergency,
- * CLAUDE.md reliability rule). Authentication rides on the `Authorization`
- * bearer attached by `httpClient`; the gateway derives and injects the
- * customer identity from the verified JWT, so this adapter sends no `X-User-*`
- * headers of its own (keycloak_api_gateway_implementation_plan.md §6 Step 4).
+ * doubling an order is the worst failure mode for a possible emergency).
+ * Authentication rides on the `Authorization` bearer attached by
+ * `httpClient`; the gateway derives and injects the customer identity from
+ * the verified JWT, so this adapter sends no `X-User-*` headers of its own
+ * (keycloak_api_gateway_implementation_plan.md §6 Step 4).
  *
  * The request body matches the backend DTOs exactly, so no reshaping is needed.
  */

@@ -10,7 +10,7 @@
  * extra round-trip is needed. `userId` is `preferred_username` (e.g.
  * `customer1`) — the id the backend scopes a customer's orders by.
  *
- * Privacy (CLAUDE.md): never logs credentials, tokens, or claims.
+ * Privacy: never logs credentials, tokens, or claims.
  */
 
 import {

@@ -7,7 +7,7 @@
  *   OrderItemRequest   { productId, size, crust, quantity, addOns[], extras[] }
  *   LocationRequest     { latitude, longitude, accuracy, address, unit, accessCode }
  *
- * Covertness (CLAUDE.md): everything here is ordinary pizza-ordering data. The
+ * Covertness: everything here is ordinary pizza-ordering data. The
  * emergency meaning of the codes is decoded only in command_center_service.
  */
 

@@ -6,7 +6,7 @@
  * putting anything meaningful in API responses, the app maps each product and
  * option code to a bundled-looking image URL and an SF Symbol here, on-device.
  *
- * Covertness (CLAUDE.md): these are ordinary food photos and generic glyphs.
+ * Covertness: these are ordinary food photos and generic glyphs.
  * They carry NO decoded meaning — decoding lives only in command_center.
  */
 

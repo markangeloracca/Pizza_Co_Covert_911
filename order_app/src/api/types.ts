@@ -6,7 +6,7 @@
  * one is a single-line change there, with no screen edits (DIP, see
  * solid_refactoring_documentation.md).
  *
- * Boundary rules (CLAUDE.md): the app talks to order_service ONLY over REST
+ * Boundary rules: the app talks to order_service ONLY over REST
  * through the gateway, and to Keycloak only for the token. It never touches
  * Kafka and never calls another service directly.
  */
@@ -36,6 +36,25 @@ export interface MenuCatalog {
 export interface MenuService {
   /** GET the live catalog. `signal` cancels on unmount. Public — no auth. */
   getMenu(signal?: AbortSignal): Promise<MenuCatalog>;
+}
+
+/**
+ * The guide lines shown by swipe-to-peek, keyed by catalog code.
+ *
+ * Flattened across the server's groups (pizzas, sizes, crusts, add-ons and
+ * extras); catalog codes are unique across groups, so one lookup covers them
+ * all. The app holds NO mapping of its own — it renders what this returns and
+ * nothing else, so the association between a code and its meaning exists only
+ * in the backend. A code absent here simply gets no peek affordance.
+ */
+export interface Codebook {
+  /** code → meaning, exactly as the server worded it. */
+  meanings: Readonly<Record<string, string>>;
+}
+
+export interface CodebookService {
+  /** GET the active mappings. `signal` cancels on unmount. */
+  getCodebook(signal?: AbortSignal): Promise<Codebook>;
 }
 
 /**

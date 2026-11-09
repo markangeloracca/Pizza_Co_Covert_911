@@ -7,7 +7,7 @@
  * neutral progress track; the backend's own `displayMessage` carries the
  * finer-grained wording, so the two baking stages share one "Preparing" step.
  *
- * Covertness (CLAUDE.md): every label here is ordinary pizza-ordering wording.
+ * Covertness: every label here is ordinary pizza-ordering wording.
  * These codes carry no emergency meaning on the app side, and the app never
  * branches on a cancel PIN — only on the lifecycle stage for UI.
  */

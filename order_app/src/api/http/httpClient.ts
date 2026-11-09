@@ -9,7 +9,7 @@
  * On a 401 we transparently refresh once and retry, so an expired token never
  * surfaces to a screen.
  *
- * Privacy rule (CLAUDE.md): never log full payloads — this logs the method,
+ * Privacy rule: never log full payloads — this logs the method,
  * path, and status only, never the body or headers.
  */
 

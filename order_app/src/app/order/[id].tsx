@@ -5,7 +5,7 @@
  *   POST /order/{id}/modify         → append add-ons / update instructions
  *   POST /order/{id}/cancel         → PIN rides in `promoOrLoyaltyCode`
  *
- * Covertness (CLAUDE.md):
+ * Covertness:
  *  • All wording is ordinary pizza-order wording.
  *  • The cancel PIN is opaque to the app. A genuine Safe PIN and the universal
  *    Duress PIN are sent identically and the backend returns the same neutral
@@ -28,20 +28,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { orderService } from '@/api';
-import {
-  Button,
-  Card,
-  Icon,
-  SectionLabel,
-  SelectableRow,
-  TextField,
-} from '@/components/ui';
+import { Button, Card, Icon, SectionLabel, TextField } from '@/components/ui';
 import { Radii, Spacing } from '@/constants/theme';
+import { OptionPeekRow } from '@/features/menu/OptionPeekRow';
 import { useTheme } from '@/hooks/use-theme';
+import { useEnsureCodebook } from '@/store/codebook';
 import { useActiveOrderLocationStore } from '@/store/activeOrderLocation';
 import { resolveOptions, useMenuOrderAddOns, useMenuStore } from '@/store/menu';
 import type { OrderSummary } from '@/types/order';
-import { formatAddCents } from '@/utils/money';
 import {
   ORDER_STEPS,
   canModify,
@@ -77,6 +71,9 @@ export default function OrderDetail() {
   const [pin, setPin] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [cancelNotice, setCancelNotice] = useState<string | null>(null);
+
+  // Guide lines for swipe-to-peek; silent if it fails.
+  useEnsureCodebook();
 
   useEffect(() => {
     if (menuStatus === 'idle') loadMenu();
@@ -243,7 +240,10 @@ export default function OrderDetail() {
                     <Text
                       style={[
                         styles.stepLabel,
-                        { color: done ? theme.text : theme.muted, fontWeight: done ? '700' : '500' },
+                        {
+                          color: done ? theme.text : theme.muted,
+                          fontWeight: done ? '700' : '500',
+                        },
                       ]}
                     >
                       {label}
@@ -266,11 +266,9 @@ export default function OrderDetail() {
             {orderAddOns.length > 0 ? (
               <View style={styles.rows}>
                 {orderAddOns.map((o) => (
-                  <SelectableRow
+                  <OptionPeekRow
                     key={o.code}
-                    icon={o.icon}
-                    label={o.name}
-                    priceLabel={o.priceCents > 0 ? formatAddCents(o.priceCents) : undefined}
+                    option={o}
                     selected={selectedAddOns.has(o.code)}
                     onToggle={() => toggleAddOn(o.code)}
                   />
@@ -286,7 +284,9 @@ export default function OrderDetail() {
               style={styles.notes}
             />
             {modifyNotice ? (
-              <Text style={[styles.notice, { color: theme.textSecondary }]}>{modifyNotice}</Text>
+              <Text style={[styles.notice, { color: theme.textSecondary }]}>
+                {modifyNotice}
+              </Text>
             ) : null}
             <Button
               variant="secondary"
@@ -302,7 +302,9 @@ export default function OrderDetail() {
         {/* Cancel */}
         {!cancelled ? (
           <Card padded style={styles.block}>
-            <Text style={[styles.cancelTitle, { color: theme.text }]}>Cancel this order</Text>
+            <Text style={[styles.cancelTitle, { color: theme.text }]}>
+              Cancel this order
+            </Text>
             <Text style={[styles.message, { color: theme.textSecondary }]}>
               Enter your account PIN to confirm cancellation.
             </Text>
@@ -317,7 +319,9 @@ export default function OrderDetail() {
               maxLength={8}
             />
             {cancelNotice ? (
-              <Text style={[styles.notice, { color: theme.textSecondary }]}>{cancelNotice}</Text>
+              <Text style={[styles.notice, { color: theme.textSecondary }]}>
+                {cancelNotice}
+              </Text>
             ) : null}
             <Button
               variant="secondary"

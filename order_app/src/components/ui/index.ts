@@ -14,6 +14,7 @@ export { Chip } from './Chip';
 export { GlassSurface, liquidGlassAvailable } from './GlassSurface';
 export { Icon } from './Icon';
 export type { IconName, IconWeight } from './Icon';
+export { PeekRow } from './PeekRow';
 export { QuantityStepper } from './QuantityStepper';
 export { SectionLabel } from './SectionLabel';
 export { SelectableRow } from './SelectableRow';
