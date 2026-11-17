@@ -1,16 +1,17 @@
-# Azure Pipeline - Stage 1: API tests for order_service via Bruno CLI.
+# Azure Pipeline - API tests for backend services via Bruno CLI, one job per service.
 #
-# What this does, end to end, on a fresh Microsoft-hosted Ubuntu agent:
-#   1. Start the backing infra this service needs: Kafka, Postgres, Keycloak.
-#   2. Provision the Keycloak realm/roles/test users (same script start-all.sh uses locally).
-#   3. Build & start api-gateway and order_service (plain `mvnw spring-boot:run`, like locally).
-#   4. Run the bruno/order_service_collection API requests against them.
-#   5. Publish the results so the team can see pass/fail in the pipeline's Tests tab.
+# Each job, independently, on a fresh Microsoft-hosted Ubuntu agent:
+#   1. Starts the backing infra that service needs: Kafka, Postgres, Keycloak.
+#   2. Provisions the Keycloak realm/roles/test users (same script start-all.sh uses locally).
+#   3. Builds & starts api-gateway plus the service under test (plain `mvnw spring-boot:run`).
+#   4. Runs that service's Bruno collection against them.
+#   5. Publishes the results so the team can see pass/fail in the pipeline's Tests tab.
 #
-# Scope note: only 00-auth and 01-menu run here. 02-customer-orders assumes a human
-# copies the new orderId by hand after placing an order (see the orderId var in the
-# Bruno environment) - that needs a post-response script before it can run unattended.
-# That's the next step after this one is working.
+# Services covered so far: order_service (00-auth + 01-menu only - 02-customer-orders
+# needs a post-response script to capture the generated orderId before it can run
+# unattended), order_incident_adapter_service (full collection: codebook + decode preview,
+# including the duress-PIN escalation check).
+# Still to add: command_center_service, responder_service.
 
 trigger:
   branches:
@@ -111,6 +112,98 @@ stages:
             inputs:
               targetPath: '$(Build.ArtifactStagingDirectory)/logs'
               artifactName: 'service-logs'
+            displayName: 'Publish service logs (for debugging failures)'
+
+          - script: docker compose -f infra/docker-compose.yml down -v
+            condition: always()
+            displayName: 'Tear down infra containers'
+
+      - job: BrunoOrderIncidentAdapterService
+        displayName: 'order_incident_adapter_service - Bruno API tests'
+        timeoutInMinutes: 20
+        steps:
+          - checkout: self
+
+          - task: JavaToolInstaller@0
+            inputs:
+              versionSpec: '17'
+              jdkArchitectureOption: 'x64'
+              jdkSourceOption: 'PreInstalled'
+            displayName: 'Use Java 17'
+
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '20.x'
+            displayName: 'Use Node.js 20.x'
+
+          - script: |
+              set -e
+              chmod +x api-gateway/mvnw order_incident_adapter_service/mvnw
+              docker compose -f infra/docker-compose.yml up -d kafka kafka-init postgres keycloak
+            displayName: 'Start Kafka, Postgres & Keycloak'
+
+          - script: |
+              set -e
+              chmod +x infra/keycloak/provision-keycloak-users.sh
+              ./infra/keycloak/provision-keycloak-users.sh
+            displayName: 'Provision Keycloak realm, roles & test users'
+
+          - script: |
+              set -e
+              mkdir -p "$(Build.ArtifactStagingDirectory)/logs"
+              cd api-gateway
+              nohup ./mvnw spring-boot:run > "$(Build.ArtifactStagingDirectory)/logs/api-gateway.log" 2>&1 &
+              disown
+              echo "Waiting for api-gateway on :8080 ..."
+              for i in $(seq 1 30); do
+                if curl -sf http://localhost:8080/actuator/health > /dev/null; then
+                  echo "api-gateway is up"; exit 0
+                fi
+                sleep 5
+              done
+              echo "api-gateway did not become healthy in time"; exit 1
+            displayName: 'Build & start api-gateway'
+
+          - script: |
+              set -e
+              cd order_incident_adapter_service
+              nohup ./mvnw spring-boot:run > "$(Build.ArtifactStagingDirectory)/logs/order-incident-adapter-service.log" 2>&1 &
+              disown
+              echo "Waiting for order_incident_adapter_service on :8083 ..."
+              for i in $(seq 1 30); do
+                if curl -sf http://localhost:8083/actuator/health > /dev/null; then
+                  echo "order_incident_adapter_service is up"; exit 0
+                fi
+                sleep 5
+              done
+              echo "order_incident_adapter_service did not become healthy in time"; exit 1
+            displayName: 'Build & start order_incident_adapter_service'
+
+          - script: npm install -g @usebruno/cli
+            displayName: 'Install Bruno CLI'
+
+          - script: |
+              cd bruno/order_incident_adapter_service_collection
+              bru run 00-auth 01-adapter -r \
+                --env api-gateway-local \
+                --reporter-junit "$(Build.ArtifactStagingDirectory)/bruno-adapter-results.xml"
+            displayName: 'Run order_incident_adapter_service Bruno API tests'
+
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: 'bruno-adapter-results.xml'
+              searchFolder: '$(Build.ArtifactStagingDirectory)'
+              mergeTestResults: true
+              testRunTitle: 'Bruno API Tests - order_incident_adapter_service'
+            displayName: 'Publish Bruno test results'
+
+          - task: PublishPipelineArtifact@1
+            condition: always()
+            inputs:
+              targetPath: '$(Build.ArtifactStagingDirectory)/logs'
+              artifactName: 'service-logs-adapter'
             displayName: 'Publish service logs (for debugging failures)'
 
           - script: docker compose -f infra/docker-compose.yml down -v

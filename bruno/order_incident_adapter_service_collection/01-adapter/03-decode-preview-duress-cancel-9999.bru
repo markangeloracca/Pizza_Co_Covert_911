@@ -59,6 +59,12 @@ body:json {
   }
 }
 
+assert {
+  res.status: eq 200
+  res.body.incidentStatus: eq COERCION_DURESS_ESCALATION
+  res.body.priorityLevel: eq PRIORITY_1_CRITICAL_IMMEDIATE
+}
+
 docs {
   # Preview Decoding Coerced Duress Cancellation (`9999`) vs. Safe PIN (`2486`)
   
