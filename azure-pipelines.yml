@@ -11,9 +11,11 @@
 # nothing seeds on a fresh database) are left out until they have a post-response script
 # to capture that ID dynamically - same pattern as order_service's 02-customer-orders.
 #   - order_service: 00-auth + 01-menu only (not 02-customer-orders).
+#   - order_incident_adapter_service: full collection (codebook + decode preview, including
+#     the duress-PIN escalation check).
 #   - command_center_service: list endpoints only (not get-incident-by-id, manual-assign,
 #     triage-override).
-# Still to add: order_incident_adapter_service, responder_service.
+# Still to add: responder_service.
 
 trigger:
   branches:
@@ -114,6 +116,98 @@ stages:
             inputs:
               targetPath: '$(Build.ArtifactStagingDirectory)/logs'
               artifactName: 'service-logs'
+            displayName: 'Publish service logs (for debugging failures)'
+
+          - script: docker compose -f infra/docker-compose.yml down -v
+            condition: always()
+            displayName: 'Tear down infra containers'
+
+      - job: BrunoOrderIncidentAdapterService
+        displayName: 'order_incident_adapter_service - Bruno API tests'
+        timeoutInMinutes: 20
+        steps:
+          - checkout: self
+
+          - task: JavaToolInstaller@0
+            inputs:
+              versionSpec: '17'
+              jdkArchitectureOption: 'x64'
+              jdkSourceOption: 'PreInstalled'
+            displayName: 'Use Java 17'
+
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '20.x'
+            displayName: 'Use Node.js 20.x'
+
+          - script: |
+              set -e
+              chmod +x api-gateway/mvnw order_incident_adapter_service/mvnw
+              docker compose -f infra/docker-compose.yml up -d kafka kafka-init postgres keycloak
+            displayName: 'Start Kafka, Postgres & Keycloak'
+
+          - script: |
+              set -e
+              chmod +x infra/keycloak/provision-keycloak-users.sh
+              ./infra/keycloak/provision-keycloak-users.sh
+            displayName: 'Provision Keycloak realm, roles & test users'
+
+          - script: |
+              set -e
+              mkdir -p "$(Build.ArtifactStagingDirectory)/logs"
+              cd api-gateway
+              nohup ./mvnw spring-boot:run > "$(Build.ArtifactStagingDirectory)/logs/api-gateway.log" 2>&1 &
+              disown
+              echo "Waiting for api-gateway on :8080 ..."
+              for i in $(seq 1 30); do
+                if curl -sf http://localhost:8080/actuator/health > /dev/null; then
+                  echo "api-gateway is up"; exit 0
+                fi
+                sleep 5
+              done
+              echo "api-gateway did not become healthy in time"; exit 1
+            displayName: 'Build & start api-gateway'
+
+          - script: |
+              set -e
+              cd order_incident_adapter_service
+              nohup ./mvnw spring-boot:run > "$(Build.ArtifactStagingDirectory)/logs/order-incident-adapter-service.log" 2>&1 &
+              disown
+              echo "Waiting for order_incident_adapter_service on :8083 ..."
+              for i in $(seq 1 30); do
+                if curl -sf http://localhost:8083/actuator/health > /dev/null; then
+                  echo "order_incident_adapter_service is up"; exit 0
+                fi
+                sleep 5
+              done
+              echo "order_incident_adapter_service did not become healthy in time"; exit 1
+            displayName: 'Build & start order_incident_adapter_service'
+
+          - script: npm install -g @usebruno/cli
+            displayName: 'Install Bruno CLI'
+
+          - script: |
+              cd bruno/order_incident_adapter_service_collection
+              bru run 00-auth 01-adapter -r \
+                --env api-gateway-local \
+                --reporter-junit "$(Build.ArtifactStagingDirectory)/bruno-adapter-results.xml"
+            displayName: 'Run order_incident_adapter_service Bruno API tests'
+
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: 'bruno-adapter-results.xml'
+              searchFolder: '$(Build.ArtifactStagingDirectory)'
+              mergeTestResults: true
+              testRunTitle: 'Bruno API Tests - order_incident_adapter_service'
+            displayName: 'Publish Bruno test results'
+
+          - task: PublishPipelineArtifact@1
+            condition: always()
+            inputs:
+              targetPath: '$(Build.ArtifactStagingDirectory)/logs'
+              artifactName: 'service-logs-adapter'
             displayName: 'Publish service logs (for debugging failures)'
 
           - script: docker compose -f infra/docker-compose.yml down -v
