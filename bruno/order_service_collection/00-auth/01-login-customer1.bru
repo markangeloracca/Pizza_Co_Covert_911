@@ -28,6 +28,11 @@ script:post-response {
   }
 }
 
+assert {
+  res.status: eq 200
+  res.body.access_token: isString
+}
+
 docs {
   # Authenticate `order_app` Customer (`customer1`)
   
