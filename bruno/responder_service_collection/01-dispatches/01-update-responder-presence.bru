@@ -24,6 +24,11 @@ body:json {
   }
 }
 
+assert {
+  res.status: eq 200
+  res.body.status: eq AVAILABLE
+}
+
 docs {
   # Update Responder Duty Status & GPS (`POST /api/v1/responders/presence`)
   
