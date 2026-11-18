@@ -104,6 +104,8 @@ export interface AuthSession {
   refreshToken: string;
   /** Epoch ms when the access token expires. */
   expiresAt: number;
+  /** Epoch ms when the refresh token expires, or null when it does not. */
+  refreshExpiresAt: number | null;
 }
 
 export interface AuthService {
@@ -111,6 +113,8 @@ export interface AuthService {
   signIn(credentials: AuthCredentials): Promise<AuthSession>;
   /** Exchange a refresh token for a fresh session. */
   refresh(refreshToken: string): Promise<AuthSession>;
+  /** Revoke the session server-side. Best effort; never throws. */
+  signOut(refreshToken: string): Promise<void>;
 }
 
 /**

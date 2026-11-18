@@ -7,11 +7,13 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useLiveOrderLocation } from '@/hooks/use-live-order-location';
+import { useSessionKeepAlive } from '@/store/session/useSessionKeepAlive';
 
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
+  useSessionKeepAlive();
   useLiveOrderLocation();
 
   useEffect(() => {

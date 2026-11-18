@@ -149,14 +149,12 @@ export function LocationPicker({ onChange, initialRegion, focusPoint }: Location
     }
   }, [resolveAndEmit]);
 
-  // Try for a precise fix as soon as the picker opens.
+  // No fix is taken on mount: the address starts empty and stays that way until
+  // the customer types one, drags the pin, or asks for their location.
   useEffect(() => {
-    useMyLocation();
     return () => {
       if (geocodeTimer.current) clearTimeout(geocodeTimer.current);
     };
-    // Run once on mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Field → map: recentre the pin on a coordinate the parent resolved from the

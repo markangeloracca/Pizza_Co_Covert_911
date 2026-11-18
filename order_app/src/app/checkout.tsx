@@ -14,6 +14,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { orderService } from '@/api';
 import { Button, Card, GlassSurface, Icon, SectionLabel, TextField } from '@/components/ui';
 import { Radii, Spacing } from '@/constants/theme';
+import {
+  AddressSearchField,
+  type ResolvedAddress,
+} from '@/features/checkout/address-search';
 import { LocationPicker, type PickedLocation } from '@/features/checkout/LocationPicker';
 import { OptionPeekRow } from '@/features/menu/OptionPeekRow';
 import { useTheme } from '@/hooks/use-theme';
@@ -75,6 +79,8 @@ export default function Checkout() {
     latitude: number;
     longitude: number;
   } | null>(null);
+  // Components of the chosen suggestion, shown back as confirmation.
+  const [addressParts, setAddressParts] = useState<ResolvedAddress | null>(null);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -90,17 +96,19 @@ export default function Checkout() {
     if (loc.address) setAddress(loc.address);
   }, []);
 
-  // Field → map. When the customer finishes editing the address, forward-
-  // geocode it and nudge the pin there; the picker then reverse-geocodes and
-  // reports back through handlePicked, keeping the point and label in step.
-  // (On-blur only, so typing never triggers geocoding or a pin jump mid-word,
-  // and there is no field↔pin feedback loop.)
-  const handleAddressBlur = useCallback(async () => {
-    const query = address.trim();
-    if (query.length < 5) return;
-    const fix = await geocodeAddress(query);
-    if (fix) setFocusPoint({ latitude: fix.latitude, longitude: fix.longitude });
-  }, [address]);
+  // Field → map. A chosen suggestion already carries its coordinate, so the
+  // pin can move without a geocode; the picker then reports back through
+  // handlePicked, keeping the point and the label in step.
+  const handleAddressSelected = useCallback((resolved: ResolvedAddress) => {
+    setAddressParts(resolved);
+    setPicked({
+      latitude: resolved.latitude,
+      longitude: resolved.longitude,
+      accuracy: resolved.accuracy,
+      address: resolved.formattedAddress,
+    });
+    setFocusPoint({ latitude: resolved.latitude, longitude: resolved.longitude });
+  }, []);
 
   // Order-level add-ons come from the catalog; ensure it is loaded.
   useEffect(() => {
@@ -179,14 +187,20 @@ export default function Checkout() {
       >
         <Text style={[styles.section, { color: theme.text }]}>Delivery details</Text>
 
-        <TextField
+        <AddressSearchField
           label="Delivery address"
           value={address}
           onChangeText={setAddress}
-          onBlur={handleAddressBlur}
-          placeholder="123 Main St, Calgary, AB"
-          autoCapitalize="words"
+          onSelect={handleAddressSelected}
+          placeholder="Start typing your address…"
         />
+        {addressParts ? (
+          <Text style={[styles.addressParts, { color: theme.textSecondary }]}>
+            {[addressParts.city, addressParts.region, addressParts.postalCode]
+              .filter(Boolean)
+              .join(' · ')}
+          </Text>
+        ) : null}
         <View style={styles.inlineRow}>
           <View style={styles.inlineField}>
             <TextField
@@ -297,6 +311,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   scroll: { padding: Spacing.four, gap: Spacing.three },
   section: { fontSize: 20, fontWeight: '800' },
+  addressParts: { fontSize: 13, fontWeight: '600', marginTop: -Spacing.two },
   inlineRow: { flexDirection: 'row', gap: Spacing.three },
   inlineField: { flex: 1 },
   notes: { minHeight: 80, textAlignVertical: 'top', paddingTop: Spacing.two },

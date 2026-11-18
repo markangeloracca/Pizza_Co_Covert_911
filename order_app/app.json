@@ -43,7 +43,8 @@
           "locationWhenInUsePermission": "Pizza Co. uses your location to set your delivery address and show your order on the map."
         }
       ],
-      "expo-maps"
+      "expo-maps",
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,
