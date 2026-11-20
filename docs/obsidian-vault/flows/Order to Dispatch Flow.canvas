@@ -1,0 +1,43 @@
+{
+	"nodes":[
+		{"id":"oa","type":"file","file":"clients/order_app/Order App.md","x":0,"y":0,"width":280,"height":160},
+		{"id":"gw","type":"file","file":"platform/api-gateway/Spring API Gateway.md","x":400,"y":0,"width":280,"height":160},
+		{"id":"os","type":"file","file":"services/order_service/Order Service.md","x":800,"y":0,"width":280,"height":160},
+		{"id":"t_op","type":"file","file":"events/kafka/topic-orders-placed.md","x":1200,"y":0,"width":280,"height":160},
+		{"id":"ad","type":"file","file":"services/order_incident_adapter_service/Order Incident Adapter Service.md","x":1600,"y":0,"width":280,"height":160},
+		{"id":"t_id","type":"file","file":"events/kafka/topic-incidents-decoded.md","x":2000,"y":0,"width":280,"height":160},
+		{"id":"cc","type":"file","file":"services/command_center_service/Command Center Service.md","x":2400,"y":0,"width":280,"height":160},
+		{"id":"cw","type":"file","file":"clients/command_center_web_app/Command Center Web App.md","x":2800,"y":0,"width":280,"height":160},
+		{"id":"ll","type":"file","file":"services/live_location_service/Live Location Service.md","x":800,"y":400,"width":280,"height":160},
+		{"id":"t_cl","type":"file","file":"events/kafka/topic-callers-location-updated.md","x":1600,"y":400,"width":280,"height":160},
+		{"id":"t_da","type":"file","file":"events/kafka/topic-dispatches-assigned.md","x":2400,"y":800,"width":280,"height":160},
+		{"id":"rs","type":"file","file":"services/responder_service/Responder Service.md","x":1600,"y":800,"width":280,"height":160},
+		{"id":"rw","type":"file","file":"clients/responder_web_app/Responder Web App.md","x":800,"y":800,"width":280,"height":160},
+		{"id":"t_ds","type":"file","file":"events/kafka/topic-dispatches-status-changed.md","x":2000,"y":1200,"width":280,"height":160},
+		{"id":"t_rp","type":"file","file":"events/kafka/topic-responders-presence-updated.md","x":2800,"y":1200,"width":280,"height":160},
+		{"id":"kc","type":"file","file":"platform/Keycloak IAM.md","x":400,"y":-400,"width":280,"height":160},
+		{"id":"title","type":"text","text":"# Order to Dispatch Flow\nHand-written. Step by step: [[End-to-End Order Flow]]","x":0,"y":-400,"width":340,"height":120}
+	],
+	"edges":[
+		{"id":"e0","fromNode":"oa","fromSide":"right","toNode":"gw","toSide":"left","label":"REST + JWT"},
+		{"id":"e1","fromNode":"gw","fromSide":"right","toNode":"os","toSide":"left","label":"/api/v1/order"},
+		{"id":"e2","fromNode":"oa","fromSide":"bottom","toNode":"ll","toSide":"left","label":"location pings (via gateway)"},
+		{"id":"e3","fromNode":"os","fromSide":"right","toNode":"t_op","toSide":"left","label":"produce"},
+		{"id":"e4","fromNode":"t_op","fromSide":"right","toNode":"ad","toSide":"left","label":"consume"},
+		{"id":"e5","fromNode":"ad","fromSide":"right","toNode":"t_id","toSide":"left","label":"produce"},
+		{"id":"e6","fromNode":"t_id","fromSide":"right","toNode":"cc","toSide":"left","label":"consume"},
+		{"id":"e7","fromNode":"cc","fromSide":"right","toNode":"cw","toSide":"left","label":"Socket.IO"},
+		{"id":"e8","fromNode":"ll","fromSide":"right","toNode":"t_cl","toSide":"left","label":"produce"},
+		{"id":"e9","fromNode":"t_cl","fromSide":"right","toNode":"cc","toSide":"bottom","label":"consume"},
+		{"id":"e10","fromNode":"cc","fromSide":"bottom","toNode":"t_da","toSide":"top","label":"produce"},
+		{"id":"e11","fromNode":"t_da","fromSide":"left","toNode":"rs","toSide":"right","label":"consume"},
+		{"id":"e12","fromNode":"t_da","fromSide":"top","toNode":"os","toSide":"bottom","label":"consume (covert status)"},
+		{"id":"e13","fromNode":"rs","fromSide":"left","toNode":"rw","toSide":"right","label":"SSE"},
+		{"id":"e14","fromNode":"rw","fromSide":"top","toNode":"rs","toSide":"top","label":"REST: accept / status / presence"},
+		{"id":"e15","fromNode":"rs","fromSide":"bottom","toNode":"t_ds","toSide":"left","label":"produce"},
+		{"id":"e16","fromNode":"t_ds","fromSide":"right","toNode":"cc","toSide":"bottom","label":"consume"},
+		{"id":"e17","fromNode":"rs","fromSide":"bottom","toNode":"t_rp","toSide":"left","label":"produce"},
+		{"id":"e18","fromNode":"t_rp","fromSide":"top","toNode":"cc","toSide":"right","label":"consume"},
+		{"id":"e19","fromNode":"kc","fromSide":"bottom","toNode":"gw","toSide":"top","label":"JWKS / tokens"}
+	]
+}
