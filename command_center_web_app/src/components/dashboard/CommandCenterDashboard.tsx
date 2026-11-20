@@ -1354,6 +1354,7 @@ export function CommandCenterDashboard() {
       <IncidentDialog
         incident={selectedIncident}
         responders={responders}
+        assignments={assignments}
         route={
           selectedIncident
             ? routesByIncidentId[selectedIncident.incidentId]

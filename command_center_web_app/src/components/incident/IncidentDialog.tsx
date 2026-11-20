@@ -17,6 +17,7 @@ export type { IncidentDialogProps }
 export function IncidentDialog({
   incident,
   responders,
+  assignments,
   route,
   traversedTrail,
   onFrameRouteOnMap,
@@ -99,7 +100,11 @@ export function IncidentDialog({
 
           <IncidentTacticalAndSubjectGrid incident={incident} />
 
-          <IncidentResponseTimeline incident={incident} />
+          <IncidentResponseTimeline
+            incident={incident}
+            assignments={assignments}
+            responders={responders}
+          />
 
           <div className="grid gap-6 border-t border-border pt-6 sm:grid-cols-2">
             <ResponderDispatchSection
