@@ -29,3 +29,14 @@ CLAUDE.md
 .DS_Store
 .pids/
 .logs/
+
+# Obsidian
+# The only vault is docs/obsidian-vault/. Ignore Obsidian config everywhere else
+# (for example a vault opened by accident at the repo root or in docs/).
+**/.obsidian/*
+**/.trash/
+# Shared vault settings: graph colours and the enabled plugin list (Dataview).
+# Per-user state (workspace*.json, app.json, appearance.json, plugin code and
+# plugin data under plugins/) stays local. Install Dataview from Obsidian.
+!docs/obsidian-vault/.obsidian/graph.json
+!docs/obsidian-vault/.obsidian/community-plugins.json
