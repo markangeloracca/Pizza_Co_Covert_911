@@ -72,6 +72,19 @@ function formatAddress(a: Location.LocationGeocodedAddress | undefined): string 
   return line || a.name || '';
 }
 
+/**
+ * Recentre the camera, tolerating a native view that is not attached — it is
+ * absent for a moment on mount and again once the screen is left, and the
+ * rejection would otherwise surface as a raw error over the order.
+ */
+async function moveCamera(map: MapRef | null, latitude: number, longitude: number) {
+  try {
+    await map?.setCameraPosition({ coordinates: { latitude, longitude }, zoom: DEFAULT_ZOOM });
+  } catch {
+    // The pin still holds the point; only the view failed to follow.
+  }
+}
+
 export function LocationPicker({ onChange, initialRegion, focusPoint }: LocationPickerProps) {
   const theme = useTheme();
   const mapRef = useRef<MapRef | null>(null);
@@ -152,10 +165,7 @@ export function LocationPicker({ onChange, initialRegion, focusPoint }: Location
       accuracyRef.current = accuracy ?? MANUAL_ACCURACY_M;
       initializedRef.current = true;
       selfMoveUntilRef.current = Date.now() + SELF_MOVE_SETTLE_MS;
-      await mapRef.current?.setCameraPosition({
-        coordinates: { latitude, longitude },
-        zoom: DEFAULT_ZOOM,
-      });
+      await moveCamera(mapRef.current, latitude, longitude);
       await resolveAndEmit();
     } catch {
       // Keep the current pin; the user can place it by hand.
@@ -181,10 +191,7 @@ export function LocationPicker({ onChange, initialRegion, focusPoint }: Location
       accuracyRef.current = MANUAL_ACCURACY_M;
       initializedRef.current = true;
       selfMoveUntilRef.current = Date.now() + SELF_MOVE_SETTLE_MS;
-      await mapRef.current?.setCameraPosition({
-        coordinates: { latitude: focusPoint.latitude, longitude: focusPoint.longitude },
-        zoom: DEFAULT_ZOOM,
-      });
+      await moveCamera(mapRef.current, focusPoint.latitude, focusPoint.longitude);
       await resolveCentre();
     })();
     // Re-run only when the parent pushes a new target (resolveCentre is stable).
