@@ -100,6 +100,12 @@ export interface AuthSession {
   userId: string;
   name: string;
   email: string;
+  /**
+   * The delivery address held on the customer's account, or null if they have
+   * none. It rides in the token, so offering it costs no extra call — and the
+   * app only ever reads it: changing it is the account's business, not ours.
+   */
+  savedAddress: string | null;
   accessToken: string;
   refreshToken: string;
   /** Epoch ms when the access token expires. */

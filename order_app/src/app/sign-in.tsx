@@ -22,6 +22,7 @@ export default function SignIn() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const signIn = useSessionStore((s) => s.signIn);
+  const expired = useSessionStore((s) => s.endedReason === 'expired');
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -69,7 +70,9 @@ export default function SignIn() {
         <View style={styles.heading}>
           <Text style={[styles.title, { color: theme.text }]}>Welcome back</Text>
           <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-            Sign in to start your order.
+            {expired
+              ? 'Your session has ended. Sign in again to pick up where you left off.'
+              : 'Sign in to start your order.'}
           </Text>
         </View>
 

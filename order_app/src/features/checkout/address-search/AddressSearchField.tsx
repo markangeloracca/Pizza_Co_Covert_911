@@ -1,6 +1,6 @@
 /** Address field with a suggestion dropdown. Knows no provider. */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { TextField } from '@/components/ui';
@@ -22,6 +22,8 @@ interface AddressSearchFieldProps {
   placeholder?: string;
   onChangeText: (text: string) => void;
   onSelect: (address: ResolvedAddress) => void;
+  /** Told whenever the customer starts or stops typing an address here. */
+  onSearchingChange?: (searching: boolean) => void;
   provider?: AddressSearchProvider;
   area?: AddressSearchArea;
 }
@@ -32,18 +34,25 @@ export function AddressSearchField({
   placeholder,
   onChangeText,
   onSelect,
+  onSearchingChange,
   provider = addressSearchProvider,
   area = DELIVERY_AREA,
 }: AddressSearchFieldProps) {
   const theme = useTheme();
   // The last text the customer typed here. The list is open only while `value`
   // still equals it, which closes it both when a suggestion is picked and when
-  // the parent writes the field itself (the map does, every time the pin
-  // settles) — neither is someone searching.
+  // the parent writes the field itself (the map does when the pin is dragged)
+  // — neither is someone searching.
   const [typed, setTyped] = useState<string | null>(null);
 
   const open = typed !== null && value === typed;
   const { suggestions, searching } = useAddressSuggestions(value, open, provider, area);
+
+  // `open` also answers "is the customer typing right now", which the parent
+  // needs so nothing else writes the field underneath them.
+  useEffect(() => {
+    onSearchingChange?.(open);
+  }, [open, onSearchingChange]);
 
   const handleChangeText = useCallback(
     (text: string) => {

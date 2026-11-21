@@ -17,11 +17,11 @@ import { ApiError } from '@/api/http/httpClient';
 import { setAccessToken, setRefreshHandler } from '@/api/http/authContext';
 import type { AuthSession } from '@/api/types';
 
-import { isExpired } from './sessionLifetime';
+import { isCapped, isExpired } from './sessionLifetime';
 import { sessionStorage } from './storage';
-import type { SessionStage } from './types';
+import type { SessionEndReason, SessionStage } from './types';
 
-export type { SessionStage } from './types';
+export type { SessionEndReason, SessionStage } from './types';
 
 interface SessionState {
   stage: SessionStage;
@@ -29,11 +29,20 @@ interface SessionState {
   /** True until the stored session has been looked for. */
   restoring: boolean;
   signedInAt: number;
+  /** Set only when the session ended on its own. Drives the notice on sign-in. */
+  endedReason: SessionEndReason;
   restore: () => Promise<void>;
   signIn: (user: AuthSession) => void;
   markVerified: () => void;
-  signOut: () => void;
+  signOut: (reason?: SessionEndReason) => void;
 }
+
+/**
+ * True only when the server refused the token. A transport failure arrives as
+ * status 0 and means nothing about the session: the server was never asked.
+ */
+const isRejection = (err: unknown): boolean =>
+  err instanceof ApiError && err.status >= 400;
 
 export const useSessionStore = create<SessionState>((set, get) => {
   const persist = (user: AuthSession, stage: SessionStage, signedInAt: number) =>
@@ -42,7 +51,6 @@ export const useSessionStore = create<SessionState>((set, get) => {
       name: user.name,
       email: user.email,
       refreshToken: user.refreshToken,
-      refreshExpiresAt: user.refreshExpiresAt,
       stage,
       signedInAt,
       refreshedAt: Date.now(),
@@ -52,14 +60,23 @@ export const useSessionStore = create<SessionState>((set, get) => {
   const renew = async (): Promise<string | null> => {
     const { user, stage, signedInAt } = get();
     if (!user) return null;
+    // The absolute cap is a ceiling on the session, not on a single token, so
+    // it has to hold here too: renewals alone must never carry one past it.
+    if (isCapped(signedInAt)) {
+      get().signOut('expired');
+      return null;
+    }
     try {
       const fresh = await authService.refresh(user.refreshToken);
       setAccessToken(fresh.accessToken);
       persist(fresh, stage, signedInAt);
       set({ user: fresh });
       return fresh.accessToken;
-    } catch {
-      get().signOut();
+    } catch (err) {
+      // Only a refusal ends the session, and because the customer never asked
+      // for that, it is flagged rather than silent. A network failure leaves
+      // them signed in: this request fails, the next attempt can succeed.
+      if (isRejection(err)) get().signOut('expired');
       return null;
     }
   };
@@ -68,7 +85,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     setAccessToken(user.accessToken);
     setRefreshHandler(renew);
     persist(user, stage, signedInAt);
-    set({ user, stage, signedInAt, restoring: false });
+    set({ user, stage, signedInAt, restoring: false, endedReason: null });
   };
 
   return {
@@ -76,6 +93,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     user: null,
     restoring: true,
     signedInAt: 0,
+    endedReason: null,
 
     restore: async () => {
       const stored = await sessionStorage.load();
@@ -85,7 +103,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
       }
       if (isExpired(stored)) {
         void sessionStorage.clear();
-        set({ restoring: false });
+        set({ restoring: false, endedReason: 'expired' });
         return;
       }
       try {
@@ -93,11 +111,10 @@ export const useSessionStore = create<SessionState>((set, get) => {
         adopt(user, stored.stage, stored.signedInAt);
       } catch (err) {
         // Keep the stored session when the server merely could not be reached;
-        // a flaky launch should not cost a customer their place. Only an actual
-        // rejection of the token means the session is over.
-        const rejected = err instanceof ApiError && err.status >= 400;
+        // a flaky launch should not cost a customer their place.
+        const rejected = isRejection(err);
         if (rejected) void sessionStorage.clear();
-        set({ restoring: false });
+        set({ restoring: false, endedReason: rejected ? 'expired' : null });
       }
     },
 
@@ -109,13 +126,19 @@ export const useSessionStore = create<SessionState>((set, get) => {
       set({ stage: 'verified' });
     },
 
-    signOut: () => {
+    signOut: (reason = null) => {
       const { user } = get();
       if (user) void authService.signOut(user.refreshToken);
       void sessionStorage.clear();
       setAccessToken(null);
       setRefreshHandler(null);
-      set({ user: null, stage: 'guest', signedInAt: 0, restoring: false });
+      set({
+        user: null,
+        stage: 'guest',
+        signedInAt: 0,
+        restoring: false,
+        endedReason: reason,
+      });
     },
   };
 });

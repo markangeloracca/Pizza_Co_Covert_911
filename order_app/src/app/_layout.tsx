@@ -7,6 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useLiveOrderLocation } from '@/hooks/use-live-order-location';
+import { useSessionGate } from '@/hooks/use-session-gate';
 import { useSessionKeepAlive } from '@/store/session/useSessionKeepAlive';
 
 SplashScreen.preventAutoHideAsync();
@@ -14,6 +15,7 @@ SplashScreen.preventAutoHideAsync();
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   useSessionKeepAlive();
+  useSessionGate();
   useLiveOrderLocation();
 
   useEffect(() => {
@@ -26,7 +28,9 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
           <StatusBar style="auto" />
-          <Stack>
+          {/* The back label is taken from the previous screen's title, and the
+              tab group has none to give — so it is set once, here, for all. */}
+          <Stack screenOptions={{ headerBackTitle: 'Back' }}>
             <Stack.Screen name="index" options={{ headerShown: false }} />
             <Stack.Screen name="welcome" options={{ headerShown: false }} />
             <Stack.Screen name="sign-in" options={{ headerShown: false }} />

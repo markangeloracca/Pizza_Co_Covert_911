@@ -51,6 +51,8 @@ interface TokenClaims {
   family_name?: string;
   email?: string;
   sub?: string;
+  /** The address on the customer's account (Keycloak default-address-mapper). */
+  delivery_default_address?: string;
 }
 
 /** Decode a base64url string to UTF-8 without relying on atob/Buffer. */
@@ -106,6 +108,7 @@ function toSession(token: TokenResponse): AuthSession {
     userId: claims.preferred_username ?? claims.sub ?? '',
     name: name || (claims.preferred_username ?? 'Customer'),
     email: claims.email ?? '',
+    savedAddress: claims.delivery_default_address?.trim() || null,
     accessToken: token.access_token,
     refreshToken: token.refresh_token,
     expiresAt: Date.now() + token.expires_in * 1000,

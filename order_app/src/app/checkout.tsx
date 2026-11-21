@@ -1,6 +1,6 @@
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -19,13 +19,14 @@ import {
   type ResolvedAddress,
 } from '@/features/checkout/address-search';
 import { LocationPicker, type PickedLocation } from '@/features/checkout/LocationPicker';
+import { SavedAddressOption } from '@/features/checkout/SavedAddressOption';
 import { OptionPeekRow } from '@/features/menu/OptionPeekRow';
 import { useTheme } from '@/hooks/use-theme';
 import { useActiveOrderLocationStore } from '@/store/activeOrderLocation';
 import { toOrderItems, useCartStore, useCartSubtotal } from '@/store/cart';
 import { useEnsureCodebook } from '@/store/codebook';
 import { resolveOptions, useMenuOrderAddOns, useMenuStore } from '@/store/menu';
-import { useIsSignedIn } from '@/store/session';
+import { useIsSignedIn, useSessionStore } from '@/store/session';
 import type { OrderDraft } from '@/types/order';
 import { formatCents } from '@/utils/money';
 
@@ -58,6 +59,7 @@ export default function Checkout() {
   const clear = useCartStore((s) => s.clear);
   const subtotal = useCartSubtotal();
   const signedIn = useIsSignedIn();
+  const savedAddress = useSessionStore((s) => s.user?.savedAddress ?? null);
   const startTrackingOrder = useActiveOrderLocationStore(
     (s) => s.startTrackingOrder
   );
@@ -87,14 +89,31 @@ export default function Checkout() {
   // Guide lines for swipe-to-peek; silent if it fails.
   useEnsureCodebook();
 
-  // Map → field. The pin is the source of truth for the delivery point: keep
-  // the address field in step with wherever the map settles, so what the
-  // customer sees matches the coordinate that is actually sent. (On web the
-  // picker reports no address, so the typed field is left untouched.)
+  // True while the customer is typing an address, as reported by the field.
+  const searchingAddress = useRef(false);
+  const handleAddressSearching = useCallback((searching: boolean) => {
+    searchingAddress.current = searching;
+  }, []);
+
+  // Map → field. The pin owns the delivery point, so the field follows it —
+  // except while the customer is typing, since a reverse-geocode can land
+  // seconds later and would overwrite them. (Web reports no address at all.)
   const handlePicked = useCallback((loc: PickedLocation) => {
     setPicked(loc);
-    if (loc.address) setAddress(loc.address);
+    if (loc.address && !searchingAddress.current) setAddress(loc.address);
   }, []);
+
+  // Account → field. The saved address is only text, so it still needs a
+  // coordinate; without one the pin simply stays where it is.
+  const handleUseSavedAddress = useCallback(async () => {
+    if (!savedAddress) return;
+    setAddress(savedAddress);
+    setAddressParts(null);
+    const fix = await geocodeAddress(savedAddress);
+    if (!fix) return;
+    setPicked(fix);
+    setFocusPoint({ latitude: fix.latitude, longitude: fix.longitude });
+  }, [savedAddress]);
 
   // Field → map. A chosen suggestion already carries its coordinate, so the
   // pin can move without a geocode; the picker then reports back through
@@ -192,8 +211,16 @@ export default function Checkout() {
           value={address}
           onChangeText={setAddress}
           onSelect={handleAddressSelected}
+          onSearchingChange={handleAddressSearching}
           placeholder="Start typing your address…"
         />
+        {savedAddress ? (
+          <SavedAddressOption
+            address={savedAddress}
+            inUse={address.trim() === savedAddress}
+            onUse={handleUseSavedAddress}
+          />
+        ) : null}
         {addressParts ? (
           <Text style={[styles.addressParts, { color: theme.textSecondary }]}>
             {[addressParts.city, addressParts.region, addressParts.postalCode]

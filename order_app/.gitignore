@@ -44,3 +44,9 @@ example
 # generated native folders
 /ios
 /android
+
+# Notes and agent instructions. The README and the endpoint contracts are the
+# only prose this app ships; anything else written here is a working note.
+*.md
+!README.md
+!contracts/*.md
