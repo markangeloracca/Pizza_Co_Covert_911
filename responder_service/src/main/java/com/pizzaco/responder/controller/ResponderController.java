@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
-import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,9 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import com.pizzaco.responder.messaging.ResponderNotificationHub;
 import com.pizzaco.responder.model.ResponderModels.DispatchDecisionRequest;
 import com.pizzaco.responder.model.ResponderModels.DispatchStatusChangedEvent;
 import com.pizzaco.responder.model.ResponderModels.DispatchStatusUpdateRequest;
@@ -37,14 +34,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 public class ResponderController {
 
     private final ResponderDispatchOperations responderDispatchOperations;
-    private final ResponderNotificationHub notificationHub;
 
-    public ResponderController(
-        ResponderDispatchOperations responderDispatchOperations,
-        ResponderNotificationHub notificationHub
-    ) {
+    public ResponderController(ResponderDispatchOperations responderDispatchOperations) {
         this.responderDispatchOperations = responderDispatchOperations;
-        this.notificationHub = notificationHub;
     }
 
     @PostMapping("/session/login")
@@ -83,15 +75,6 @@ public class ResponderController {
         @RequestBody ResponderPresenceRequest request
     ) {
         return responderDispatchOperations.updatePresence(responderId, callsign, request);
-    }
-
-    @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    @Operation(
-        summary = "Live dispatch alerts (Server-Sent Events)",
-        description = "Streams `snapshot` on connect, then `dispatch:assigned`, `dispatch:updated` and `dispatch:revoked` as they happen."
-    )
-    public SseEmitter streamDispatches(@RequestHeader("X-User-Id") String responderId) {
-        return notificationHub.connect(responderId, responderDispatchOperations.getDispatchesForResponder(responderId));
     }
 
     @GetMapping("/dispatches")
