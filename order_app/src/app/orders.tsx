@@ -1,11 +1,14 @@
 /**
  * Order history — GET /orders for the signed-in customer (scoped by the
  * gateway from the Bearer token). Neutral pizza-order wording throughout.
+ *
+ * Refreshed on focus and polled while focused, so a status changed elsewhere
+ * reaches the list without the customer having to leave the screen.
  */
 
 import { FlashList } from '@shopify/flash-list';
-import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -18,6 +21,14 @@ import type { OrderSummary } from '@/types/order';
 
 type LoadState = 'loading' | 'ready' | 'error';
 
+/**
+ * `initial` shows the full-screen spinner, `refresh` the pull indicator, and
+ * `quiet` neither — a background refresh must not disturb a list being read.
+ */
+type LoadMode = 'initial' | 'refresh' | 'quiet';
+
+const POLL_INTERVAL_MS = 20_000;
+
 export default function OrdersScreen() {
   const theme = useTheme();
   const router = useRouter();
@@ -27,24 +38,35 @@ export default function OrdersScreen() {
   const [state, setState] = useState<LoadState>('loading');
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    else setState('loading');
+  const load = useCallback(async (mode: LoadMode = 'initial') => {
+    if (mode === 'refresh') setRefreshing(true);
+    if (mode === 'initial') setState('loading');
     try {
       const list = await orderService.listOrders();
       setOrders(list);
       setState('ready');
     } catch {
       // Ordinary ordering error — no backend/internal detail (covertness rule).
-      setState('error');
+      // A failed background poll leaves the list as it was: nothing to notice.
+      if (mode !== 'quiet') setState('error');
     } finally {
-      setRefreshing(false);
+      if (mode === 'refresh') setRefreshing(false);
     }
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  const firstLoad = useRef(true);
+
+  // This screen stays mounted under the order detail, so a status changed from
+  // the command centre would never reach it on mount alone. Refetch whenever it
+  // comes forward, and poll while it is the screen being looked at.
+  useFocusEffect(
+    useCallback(() => {
+      load(firstLoad.current ? 'initial' : 'quiet');
+      firstLoad.current = false;
+      const timer = setInterval(() => load('quiet'), POLL_INTERVAL_MS);
+      return () => clearInterval(timer);
+    }, [load])
+  );
 
   const openOrder = useCallback(
     (orderId: string) => router.push({ pathname: '/order/[id]', params: { id: orderId } }),
@@ -66,7 +88,7 @@ export default function OrdersScreen() {
         keyExtractor={(o) => o.orderId}
         renderItem={({ item }) => <OrderHistoryRow order={item} onOpen={openOrder} />}
         refreshing={refreshing}
-        onRefresh={() => load(true)}
+        onRefresh={() => load('refresh')}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{
           paddingTop: Spacing.four,

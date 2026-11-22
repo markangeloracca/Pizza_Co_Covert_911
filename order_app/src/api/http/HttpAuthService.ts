@@ -27,6 +27,14 @@ import type {
 } from '@/api/types';
 
 const TOKEN_PATH = `/realms/${KEYCLOAK_REALM}/protocol/openid-connect/token`;
+const LOGOUT_PATH = `/realms/${KEYCLOAK_REALM}/protocol/openid-connect/logout`;
+
+/**
+ * `offline_access` is what lets a customer stay signed in for days: a plain
+ * refresh token dies with the SSO session (30 minutes idle), an offline one is
+ * governed by the realm's offline timeouts instead.
+ */
+const SCOPE = 'openid profile email offline_access';
 
 interface TokenResponse {
   access_token: string;
@@ -43,6 +51,8 @@ interface TokenClaims {
   family_name?: string;
   email?: string;
   sub?: string;
+  /** The address on the customer's account (Keycloak default-address-mapper). */
+  delivery_default_address?: string;
 }
 
 /** Decode a base64url string to UTF-8 without relying on atob/Buffer. */
@@ -98,9 +108,14 @@ function toSession(token: TokenResponse): AuthSession {
     userId: claims.preferred_username ?? claims.sub ?? '',
     name: name || (claims.preferred_username ?? 'Customer'),
     email: claims.email ?? '',
+    savedAddress: claims.delivery_default_address?.trim() || null,
     accessToken: token.access_token,
     refreshToken: token.refresh_token,
     expiresAt: Date.now() + token.expires_in * 1000,
+    // Keycloak reports 0 for an offline token: it outlives the SSO session.
+    refreshExpiresAt: token.refresh_expires_in
+      ? Date.now() + token.refresh_expires_in * 1000
+      : null,
   };
 }
 
@@ -152,7 +167,7 @@ export class HttpAuthService implements AuthService {
       client_id: KEYCLOAK_CLIENT_ID,
       username,
       password,
-      scope: 'openid profile email',
+      scope: SCOPE,
     });
   }
 
@@ -162,5 +177,22 @@ export class HttpAuthService implements AuthService {
       client_id: KEYCLOAK_CLIENT_ID,
       refresh_token: refreshToken,
     });
+  }
+
+  async signOut(refreshToken: string): Promise<void> {
+    // An offline token outlives the app, so it has to be revoked at the server
+    // and not merely forgotten on the device.
+    try {
+      await fetch(`${KEYCLOAK_URL}${LOGOUT_PATH}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: KEYCLOAK_CLIENT_ID,
+          refresh_token: refreshToken,
+        }).toString(),
+      });
+    } catch {
+      console.warn('[auth] logout request failed');
+    }
   }
 }

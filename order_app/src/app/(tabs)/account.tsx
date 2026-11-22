@@ -88,9 +88,15 @@ export default function AccountScreen() {
         ))}
       </Card>
 
-      <Button variant="secondary" onPress={handleSignOut}>
-        <Button.Text>Sign Out</Button.Text>
-      </Button>
+      {user ? (
+        <Button variant="secondary" onPress={handleSignOut}>
+          <Button.Text>Sign Out</Button.Text>
+        </Button>
+      ) : (
+        <Button variant="secondary" onPress={() => router.replace('/sign-in')}>
+          <Button.Text>Sign In</Button.Text>
+        </Button>
+      )}
     </ScrollView>
   );
 }

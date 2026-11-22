@@ -1,6 +1,6 @@
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -14,14 +14,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { orderService } from '@/api';
 import { Button, Card, GlassSurface, Icon, SectionLabel, TextField } from '@/components/ui';
 import { Radii, Spacing } from '@/constants/theme';
+import {
+  AddressSearchField,
+  type ResolvedAddress,
+} from '@/features/checkout/address-search';
 import { LocationPicker, type PickedLocation } from '@/features/checkout/LocationPicker';
+import { SavedAddressOption } from '@/features/checkout/SavedAddressOption';
 import { OptionPeekRow } from '@/features/menu/OptionPeekRow';
 import { useTheme } from '@/hooks/use-theme';
 import { useActiveOrderLocationStore } from '@/store/activeOrderLocation';
 import { toOrderItems, useCartStore, useCartSubtotal } from '@/store/cart';
 import { useEnsureCodebook } from '@/store/codebook';
 import { resolveOptions, useMenuOrderAddOns, useMenuStore } from '@/store/menu';
-import { useIsSignedIn } from '@/store/session';
+import { useIsSignedIn, useSessionStore } from '@/store/session';
 import type { OrderDraft } from '@/types/order';
 import { formatCents } from '@/utils/money';
 
@@ -54,6 +59,7 @@ export default function Checkout() {
   const clear = useCartStore((s) => s.clear);
   const subtotal = useCartSubtotal();
   const signedIn = useIsSignedIn();
+  const savedAddress = useSessionStore((s) => s.user?.savedAddress ?? null);
   const startTrackingOrder = useActiveOrderLocationStore(
     (s) => s.startTrackingOrder
   );
@@ -75,32 +81,53 @@ export default function Checkout() {
     latitude: number;
     longitude: number;
   } | null>(null);
+  // Components of the chosen suggestion, shown back as confirmation.
+  const [addressParts, setAddressParts] = useState<ResolvedAddress | null>(null);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Guide lines for swipe-to-peek; silent if it fails.
   useEnsureCodebook();
 
-  // Map → field. The pin is the source of truth for the delivery point: keep
-  // the address field in step with wherever the map settles, so what the
-  // customer sees matches the coordinate that is actually sent. (On web the
-  // picker reports no address, so the typed field is left untouched.)
-  const handlePicked = useCallback((loc: PickedLocation) => {
-    setPicked(loc);
-    if (loc.address) setAddress(loc.address);
+  // True while the customer is typing an address, as reported by the field.
+  const searchingAddress = useRef(false);
+  const handleAddressSearching = useCallback((searching: boolean) => {
+    searchingAddress.current = searching;
   }, []);
 
-  // Field → map. When the customer finishes editing the address, forward-
-  // geocode it and nudge the pin there; the picker then reverse-geocodes and
-  // reports back through handlePicked, keeping the point and label in step.
-  // (On-blur only, so typing never triggers geocoding or a pin jump mid-word,
-  // and there is no field↔pin feedback loop.)
-  const handleAddressBlur = useCallback(async () => {
-    const query = address.trim();
-    if (query.length < 5) return;
-    const fix = await geocodeAddress(query);
-    if (fix) setFocusPoint({ latitude: fix.latitude, longitude: fix.longitude });
-  }, [address]);
+  // Map → field. The pin owns the delivery point, so the field follows it —
+  // except while the customer is typing, since a reverse-geocode can land
+  // seconds later and would overwrite them. (Web reports no address at all.)
+  const handlePicked = useCallback((loc: PickedLocation) => {
+    setPicked(loc);
+    if (loc.address && !searchingAddress.current) setAddress(loc.address);
+  }, []);
+
+  // Account → field. The saved address is only text, so it still needs a
+  // coordinate; without one the pin simply stays where it is.
+  const handleUseSavedAddress = useCallback(async () => {
+    if (!savedAddress) return;
+    setAddress(savedAddress);
+    setAddressParts(null);
+    const fix = await geocodeAddress(savedAddress);
+    if (!fix) return;
+    setPicked(fix);
+    setFocusPoint({ latitude: fix.latitude, longitude: fix.longitude });
+  }, [savedAddress]);
+
+  // Field → map. A chosen suggestion already carries its coordinate, so the
+  // pin can move without a geocode; the picker then reports back through
+  // handlePicked, keeping the point and the label in step.
+  const handleAddressSelected = useCallback((resolved: ResolvedAddress) => {
+    setAddressParts(resolved);
+    setPicked({
+      latitude: resolved.latitude,
+      longitude: resolved.longitude,
+      accuracy: resolved.accuracy,
+      address: resolved.formattedAddress,
+    });
+    setFocusPoint({ latitude: resolved.latitude, longitude: resolved.longitude });
+  }, []);
 
   // Order-level add-ons come from the catalog; ensure it is loaded.
   useEffect(() => {
@@ -179,14 +206,28 @@ export default function Checkout() {
       >
         <Text style={[styles.section, { color: theme.text }]}>Delivery details</Text>
 
-        <TextField
+        <AddressSearchField
           label="Delivery address"
           value={address}
           onChangeText={setAddress}
-          onBlur={handleAddressBlur}
-          placeholder="123 Main St, Calgary, AB"
-          autoCapitalize="words"
+          onSelect={handleAddressSelected}
+          onSearchingChange={handleAddressSearching}
+          placeholder="Start typing your address…"
         />
+        {savedAddress ? (
+          <SavedAddressOption
+            address={savedAddress}
+            inUse={address.trim() === savedAddress}
+            onUse={handleUseSavedAddress}
+          />
+        ) : null}
+        {addressParts ? (
+          <Text style={[styles.addressParts, { color: theme.textSecondary }]}>
+            {[addressParts.city, addressParts.region, addressParts.postalCode]
+              .filter(Boolean)
+              .join(' · ')}
+          </Text>
+        ) : null}
         <View style={styles.inlineRow}>
           <View style={styles.inlineField}>
             <TextField
@@ -297,6 +338,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   scroll: { padding: Spacing.four, gap: Spacing.three },
   section: { fontSize: 20, fontWeight: '800' },
+  addressParts: { fontSize: 13, fontWeight: '600', marginTop: -Spacing.two },
   inlineRow: { flexDirection: 'row', gap: Spacing.three },
   inlineField: { flex: 1 },
   notes: { minHeight: 80, textAlignVertical: 'top', paddingTop: Spacing.two },

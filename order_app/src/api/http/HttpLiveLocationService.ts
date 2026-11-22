@@ -1,7 +1,7 @@
 /**
  * Live delivery coordinate sender (`POST /locations/ping` via api-gateway to live_location_service).
  *
- * Covertness & reliability (CLAUDE.md):
+ * Covertness & reliability:
  *  • Uses ordinary delivery-pin path and fields.
  *  • Swallows network or timeout errors silently so background location updates
  *    never surface an error banner or interrupt the customer UI.
