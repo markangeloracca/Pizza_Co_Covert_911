@@ -28,14 +28,15 @@ export function DutyPanel({
   pickedLocation,
   onPickLocation,
 }: Props) {
-  const toggleDisabled = onDuty && !canGoOffDuty
+  const busy = onDuty && !canGoOffDuty
+  const toggleDisabled = busy
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4" aria-label="Duty status">
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-wide text-slate-500">Duty status</p>
-          <p className={`text-lg font-bold ${onDuty ? 'text-emerald-300' : 'text-slate-300'}`}>
-            {onDuty ? 'On duty — receiving dispatches' : 'Off duty'}
+          <p className={`text-lg font-bold ${busy ? 'text-amber-300' : onDuty ? 'text-emerald-300' : 'text-slate-300'}`}>
+            {busy ? 'Busy — on an active dispatch' : onDuty ? 'On duty — receiving dispatches' : 'Off duty'}
           </p>
         </div>
         <button
