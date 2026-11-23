@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Archive, BellRing, LogOut, X } from 'lucide-react'
 import { ConnectionBadge, DispatchCard, DispatchHistory, DutyPanel } from '@/components'
-import { unlockAlerts, useAlert, useDispatchFeed, useLocation, usePresence } from '@/hooks'
+import { unlockAlerts, useAlert, useDispatchFeed, useLocation, usePresence, useReverseGeocode } from '@/hooks'
 import { ApiError, fetchDispatches, logout, logSessionLogout, reportStatus, updatePresence } from '@/services'
 import type { Coordinates, Dispatch, ResponderAction, ResponderSession } from '@/types'
 import { ArchivePage } from './ArchivePage'
@@ -47,6 +47,7 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
     }
   })
   const { location, error: locationError } = useLocation(locationSource, pickedLocation)
+  const locationAddress = useReverseGeocode(location)
   const presenceError = usePresence(onDuty, location)
   const { alert, acknowledge } = useAlert()
 
@@ -182,6 +183,7 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
           locationSource={locationSource}
           onLocationSourceChange={changeLocationSource}
           location={location}
+          locationAddress={locationAddress}
           locationError={locationError}
           presenceError={presenceError}
           pickedLocation={pickedLocation}

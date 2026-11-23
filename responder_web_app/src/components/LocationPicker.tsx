@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { AttributionControl, Map as MapLibre, Marker, NavigationControl } from 'maplibre-gl'
+import { useReverseGeocode } from '@/hooks'
 import type { Coordinates } from '@/types'
 import { CALGARY_CENTER, MAP_STYLE } from './mapConfig'
 
@@ -18,6 +19,7 @@ function pinElement() {
 
 /** Tap (or click) the map to set where the responder is, for devices without GPS. The pin can be dragged. */
 export function LocationPicker({ value, onChange }: Props) {
+  const address = useReverseGeocode(value)
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibre | null>(null)
   const markerRef = useRef<Marker | null>(null)
@@ -71,7 +73,9 @@ export function LocationPicker({ value, onChange }: Props) {
     <div className="mt-3 overflow-hidden rounded-xl border border-slate-700">
       <div ref={containerRef} className="h-56 w-full" role="region" aria-label="Pick your location on the map" />
       <p className="bg-slate-900 px-3 py-2 text-xs text-slate-400">
-        {value ? 'Tap the map or drag the pin to update where you are.' : 'Tap the map where you are.'}
+        {value
+          ? address ?? 'Tap the map or drag the pin to update where you are.'
+          : 'Tap the map where you are.'}
       </p>
     </div>
   )
