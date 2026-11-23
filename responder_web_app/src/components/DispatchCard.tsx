@@ -45,6 +45,10 @@ export function DispatchCard({ dispatch, myLocation, callsign, alertLatencyMs, n
   const contact = person?.emergencyContact
   const duress = dispatch.tacticalFlags.includes('COERCION_DURESS_ALERT')
   const canDecline = dispatch.status === 'DISPATCHED' || dispatch.status === 'ACCEPTED'
+  // Already committed and en route — this isn't a decline, it's asking the command center to
+  // hand this off to someone else because something is now stopping this responder specifically
+  // (vehicle trouble, a medical issue, etc.), not because they don't want the call.
+  const canRequestTransfer = dispatch.status === 'EN_ROUTE'
   const canResolveEarly = dispatch.status === 'EN_ROUTE'
 
   async function run(action: ResponderAction, declineReason?: string) {
@@ -176,7 +180,9 @@ export function DispatchCard({ dispatch, myLocation, callsign, alertLatencyMs, n
 
         {declining ? (
           <div className="space-y-2 rounded-xl border border-slate-700 p-3">
-            <label htmlFor={`reason-${dispatch.incidentId}`} className="text-sm text-slate-300">Why are you declining?</label>
+            <label htmlFor={`reason-${dispatch.incidentId}`} className="text-sm text-slate-300">
+              {canRequestTransfer ? 'Why do you need this transferred?' : 'Why are you declining?'}
+            </label>
             <select
               id={`reason-${dispatch.incidentId}`}
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
@@ -184,10 +190,21 @@ export function DispatchCard({ dispatch, myLocation, callsign, alertLatencyMs, n
               onChange={(e) => setReason(e.target.value)}
             >
               <option value="">Choose a reason…</option>
-              <option value="Already committed to another call">Already committed to another call</option>
-              <option value="Too far / unable to reach in time">Too far / unable to reach in time</option>
-              <option value="Vehicle or equipment issue">Vehicle or equipment issue</option>
-              <option value="Not qualified for this incident">Not qualified for this incident</option>
+              {canRequestTransfer ? (
+                <>
+                  <option value="Vehicle or equipment issue">Vehicle or equipment issue</option>
+                  <option value="Medical or personal emergency">Medical or personal emergency</option>
+                  <option value="Safety concern">Safety concern</option>
+                  <option value="Other — unable to continue">Other — unable to continue</option>
+                </>
+              ) : (
+                <>
+                  <option value="Already committed to another call">Already committed to another call</option>
+                  <option value="Too far / unable to reach in time">Too far / unable to reach in time</option>
+                  <option value="Vehicle or equipment issue">Vehicle or equipment issue</option>
+                  <option value="Not qualified for this incident">Not qualified for this incident</option>
+                </>
+              )}
             </select>
             <div className="flex gap-2">
               <button
@@ -195,7 +212,7 @@ export function DispatchCard({ dispatch, myLocation, callsign, alertLatencyMs, n
                 onClick={() => run('DECLINED', reason)}
                 className="flex-1 rounded-lg bg-slate-200 py-2.5 text-sm font-bold text-slate-950 disabled:opacity-40"
               >
-                {pending === 'DECLINED' ? 'Sending…' : 'Confirm decline'}
+                {pending === 'DECLINED' ? 'Sending…' : canRequestTransfer ? 'Confirm transfer request' : 'Confirm decline'}
               </button>
               <button onClick={() => setDeclining(false)} className="px-3 text-sm text-slate-400 hover:text-white">Cancel</button>
             </div>
@@ -230,6 +247,16 @@ export function DispatchCard({ dispatch, myLocation, callsign, alertLatencyMs, n
                 className="min-h-12 rounded-xl border border-slate-600 px-4 text-sm font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-50"
               >
                 Decline
+              </button>
+            )}
+            {canRequestTransfer && (
+              <button
+                disabled={pending !== null}
+                onClick={() => setDeclining(true)}
+                title="Hand this off to another responder because of a problem on your end (vehicle, medical, etc.)"
+                className="min-h-12 rounded-xl border border-amber-600/60 px-4 text-sm font-semibold text-amber-300 hover:bg-amber-900/30 disabled:opacity-50"
+              >
+                Request Transfer
               </button>
             )}
           </div>
