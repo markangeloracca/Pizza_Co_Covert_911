@@ -148,6 +148,19 @@ class ResponderDispatchServiceTest {
     }
 
     @Test
+    void enRouteResponderCanRequestATransferAndItGoesToTheNextResponder() {
+        service.recordAssignedDispatch(assignment("inc-1", "responder1", List.of()));
+        service.acceptDispatch("responder1", "inc-1", null);
+        update("inc-1", "EN_ROUTE");
+
+        service.declineDispatch("responder1", "inc-1", new DispatchDecisionRequest("Vehicle or equipment issue", null, null));
+        service.recordAssignedDispatch(assignment("inc-1", "responder2", List.of()));
+
+        assertThat(service.getDispatchesForResponder("responder1").get(0).status()).isEqualTo("DECLINED");
+        assertThat(service.getDispatchesForResponder("responder2").get(0).status()).isEqualTo("DISPATCHED");
+    }
+
+    @Test
     void whenTheCommandCenterReassignsAnActiveDispatchThePreviousResponderIsTold() {
         service.recordAssignedDispatch(assignment("inc-1", "responder1", List.of()));
         service.acceptDispatch("responder1", "inc-1", null);
