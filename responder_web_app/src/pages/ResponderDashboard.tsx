@@ -54,9 +54,11 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
     (d: Dispatch) => {
       if (onDuty !== true) {
         // Command center still thinks we're available (e.g. a stale presence from a dropped
-        // session) — decline immediately so it re-matches to a responder who's actually on duty,
-        // instead of silently sitting on an off-duty device.
-        reportStatus(d.incidentId, 'DECLINED', location, 'Responder is off duty — reassign to an available unit').catch(() => undefined)
+        // session). Re-asserting off-duty presence — not declining — tells it the truth: the
+        // command center already re-triages an incident still held by a responder who just
+        // went off duty, so this reaches another responder without this one ever looking like
+        // it deliberately rejected the dispatch.
+        updatePresence(false, location).catch(() => undefined)
         return
       }
       alert('New distress-alert dispatch', d.location?.fullAddress ?? 'Open the responder app for details')
