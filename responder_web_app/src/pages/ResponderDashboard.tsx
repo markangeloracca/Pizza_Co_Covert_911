@@ -52,10 +52,17 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
 
   const onNewDispatch = useCallback(
     (d: Dispatch) => {
+      if (onDuty !== true) {
+        // Command center still thinks we're available (e.g. a stale presence from a dropped
+        // session) — decline immediately so it re-matches to a responder who's actually on duty,
+        // instead of silently sitting on an off-duty device.
+        reportStatus(d.incidentId, 'DECLINED', location, 'Responder is off duty — reassign to an available unit').catch(() => undefined)
+        return
+      }
       alert('New distress-alert dispatch', d.location?.fullAddress ?? 'Open the responder app for details')
       setBanner({ kind: 'new', text: 'New distress-alert dispatch — review and accept below.' })
     },
-    [alert],
+    [alert, onDuty, location],
   )
   const onRevoked = useCallback((d: Dispatch) => {
     setBanner({ kind: 'revoked', text: `Command center reassigned #${d.incidentId.slice(0, 8).toUpperCase()} to another unit.` })
