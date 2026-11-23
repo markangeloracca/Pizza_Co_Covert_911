@@ -6,6 +6,8 @@ import { LocationPicker } from './LocationPicker'
 interface Props {
   onDuty: boolean
   canGoOffDuty: boolean
+  /** True once at least one active dispatch has been accepted, not merely offered. */
+  hasAcceptedDispatch: boolean
   onToggle: () => void
   locationSource: string
   onLocationSourceChange: (source: string) => void
@@ -19,6 +21,7 @@ interface Props {
 export function DutyPanel({
   onDuty,
   canGoOffDuty,
+  hasAcceptedDispatch,
   onToggle,
   locationSource,
   onLocationSourceChange,
@@ -28,8 +31,11 @@ export function DutyPanel({
   pickedLocation,
   onPickLocation,
 }: Props) {
-  const busy = onDuty && !canGoOffDuty
-  const toggleDisabled = busy
+  // A pending, unanswered offer still blocks going off duty (toggleDisabled), but the
+  // responder hasn't committed to anything yet, so the status label itself stays "On duty"
+  // until they actually accept.
+  const busy = onDuty && hasAcceptedDispatch
+  const toggleDisabled = onDuty && !canGoOffDuty
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4" aria-label="Duty status">
       <div className="flex items-center justify-between gap-3">

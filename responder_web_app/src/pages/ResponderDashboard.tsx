@@ -27,6 +27,8 @@ function store(key: string, value: string) {
 }
 
 const isActive = (d: Dispatch) => !['RESOLVED', 'DECLINED', 'REASSIGNED'].includes(d.status)
+// Offered (DISPATCHED) doesn't count as accepted — only once the responder has committed.
+const isAccepted = (d: Dispatch) => ['ACCEPTED', 'EN_ROUTE', 'ON_SCENE'].includes(d.status)
 
 export function ResponderDashboard({ session }: { session: ResponderSession }) {
   // null = not chosen yet this session; nothing is reported until the responder chooses
@@ -70,6 +72,7 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
   const active = dispatches
     .filter(isActive)
     .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime())
+  const hasAcceptedDispatch = active.some(isAccepted)
   const finished = dispatches
     .filter((d) => !isActive(d))
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
@@ -178,6 +181,7 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
         <DutyPanel
           onDuty={onDuty === true}
           canGoOffDuty={active.length === 0}
+          hasAcceptedDispatch={hasAcceptedDispatch}
           onToggle={toggleDuty}
           locationSource={locationSource}
           onLocationSourceChange={changeLocationSource}
