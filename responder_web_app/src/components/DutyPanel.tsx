@@ -68,16 +68,19 @@ export function DutyPanel({
         </select>
       </div>
       <p className="mt-1 text-xs text-slate-500">
-        {locationAddress
-          ? locationAddress
-          : location
-            ? `${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}`
-            : locationError
-              ? ''
-              : locationSource === 'map'
-                ? 'Not set yet'
-                : 'Locating…'}
+        {location
+          ? (locationAddress ?? 'Resolving address…')
+          : locationError
+            ? ''
+            : locationSource === 'map'
+              ? 'Not set yet'
+              : 'Locating…'}
       </p>
+      {location && (
+        <p className="font-mono text-[11px] text-slate-600">
+          {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}
+        </p>
+      )}
       {locationError && (
         <p role="status" className="mt-2 rounded-lg bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
           {locationError}{' '}
