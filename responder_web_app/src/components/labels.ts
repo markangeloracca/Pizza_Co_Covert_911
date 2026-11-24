@@ -8,10 +8,12 @@ export const CATEGORY_LABELS: Record<string, string> = {
   UNCLASSIFIED_SILENT_ALARM: 'Silent alarm — unclassified',
 }
 
+// Hues match command_center_web_app's PRIORITY_META badge colors (red/amber/blue), so a priority
+// reads the same way to a responder as it does to a dispatcher.
 export const PRIORITY: Record<string, { label: string; className: string }> = {
   PRIORITY_1_CRITICAL_IMMEDIATE: { label: 'P1 · Critical', className: 'bg-red-600 text-white' },
-  PRIORITY_2_URGENT: { label: 'P2 · Urgent', className: 'bg-orange-500 text-slate-950' },
-  PRIORITY_3_LOW: { label: 'P3 · Low', className: 'bg-sky-500 text-slate-950' },
+  PRIORITY_2_URGENT: { label: 'P2 · Urgent', className: 'bg-amber-500 text-slate-950' },
+  PRIORITY_3_LOW: { label: 'P3 · Low', className: 'bg-blue-500 text-white' },
 }
 
 export const SUSPECT: Record<string, { label: string; danger: boolean }> = {
