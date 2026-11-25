@@ -6,7 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import java.time.Instant;
 import java.util.List;
@@ -19,10 +18,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
 import com.pizzaco.responder.messaging.EventRelayException;
 import com.pizzaco.responder.messaging.ResponderKafkaProducer;
-import com.pizzaco.responder.messaging.ResponderNotificationHub;
+import com.pizzaco.responder.messaging.ResponderSocketIoBroadcaster;
 import com.pizzaco.responder.model.ResponderModels.DispatchAssignedEvent;
 import com.pizzaco.responder.repository.ResponderActivityLogRepository;
 import com.pizzaco.responder.repository.ResponderDispatchRepository;
@@ -31,7 +29,7 @@ import com.pizzaco.responder.service.ResponderDispatchService;
 @WebMvcTest(ResponderController.class)
 @Import({
     ResponderDispatchService.class,
-    ResponderNotificationHub.class,
+    ResponderSocketIoBroadcaster.class,
     ResponderActivityLogger.class
 })
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
@@ -51,42 +49,6 @@ class ResponderControllerTest {
 
     @MockitoBean
     private ResponderActivityLogRepository activityLogRepository;
-
-    @Test
-    void liveStreamSendsASnapshotThenPushesNewDispatchesImmediately()
-        throws Exception {
-
-        MvcResult stream = mockMvc.perform(
-                get("/api/v1/responders/stream")
-                    .header("X-User-Id", "responder1")
-            )
-            .andExpect(request().asyncStarted())
-            .andReturn();
-
-        assertThat(stream.getResponse().getContentType())
-            .startsWith(MediaType.TEXT_EVENT_STREAM_VALUE);
-
-        assertThat(stream.getResponse().getContentAsString())
-            .contains("event:snapshot")
-            .contains("\"dispatches\":[]");
-
-        dispatchService.recordAssignedDispatch(
-            assignment("inc-9", "responder1")
-        );
-
-        dispatchService.recordAssignedDispatch(
-            assignment("inc-10", "responder2")
-        );
-
-        String body = stream.getResponse().getContentAsString();
-
-        assertThat(body)
-            .contains("event:dispatch:assigned")
-            .contains("\"incidentId\":\"inc-9\"")
-            .contains("\"status\":\"DISPATCHED\"");
-
-        assertThat(body).doesNotContain("inc-10");
-    }
 
     @Test
     void statusEndpointsReturnClearErrors() throws Exception {
