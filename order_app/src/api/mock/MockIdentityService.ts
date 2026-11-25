@@ -1,36 +1,42 @@
-import type { IdentityService, IdentitySession, IdentityStatus } from '@/api/types';
+import type {
+  IdentityService,
+  IdentitySession,
+  IdentityState,
+  IdentityStatus,
+} from '@/api/types';
 
 const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
- * Simulates the Stripe Identity lifecycle without a backend or the native SDK.
- * Mirrors the real state machine: requires_input → processing → verified.
+ * Stand-in for tests and for running the app with no backend. Mirrors the real
+ * state machine (requires_input → verified) without the provider or the native
+ * sheet, and returns the same kind of neutral wording the backend authors.
  */
 export class MockIdentityService implements IdentityService {
-  private statuses = new Map<string, IdentityStatus>();
+  private status: IdentityStatus = 'unstarted';
 
   async createSession(): Promise<IdentitySession> {
-    await delay(500);
-    const sessionId = `vs_${Math.random().toString(36).slice(2, 10)}`;
-    this.statuses.set(sessionId, 'requires_input');
+    await delay(400);
+    this.status = 'requires_input';
     return {
-      sessionId,
-      clientSecret: `${sessionId}_secret_mock`,
-      status: 'requires_input',
+      sessionId: `vs_mock_${Math.random().toString(36).slice(2, 10)}`,
+      ephemeralKeySecret: 'mock-not-a-real-ephemeral-key',
     };
   }
 
-  async runVerification(sessionId: string): Promise<IdentityStatus> {
-    // Stand-in for the native document + selfie capture sheet.
-    await delay(1400);
-    this.statuses.set(sessionId, 'processing');
-    await delay(1200);
-    this.statuses.set(sessionId, 'verified');
-    return 'verified';
-  }
-
-  async getStatus(sessionId: string): Promise<IdentityStatus> {
-    await delay(300);
-    return this.statuses.get(sessionId) ?? 'unstarted';
+  async getStatus(): Promise<IdentityState> {
+    await delay(250);
+    // A check that has been started settles on the next look, the way a
+    // document check usually finishes while the customer is still on screen.
+    if (this.status === 'requires_input') this.status = 'verified';
+    return { status: this.status, message: MESSAGES[this.status] };
   }
 }
+
+const MESSAGES: Readonly<Record<IdentityStatus, string>> = {
+  unstarted: 'We just need to confirm a few details on your account.',
+  requires_input: "We couldn't confirm your details. Please try again.",
+  processing: "We're confirming your details. This usually only takes a moment.",
+  verified: 'Your account is all set.',
+  canceled: 'That check was cancelled. You can start again whenever you like.',
+};
