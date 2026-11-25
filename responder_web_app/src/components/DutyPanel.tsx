@@ -21,6 +21,8 @@ interface Props {
   locationSource: string
   onLocationSourceChange: (source: string) => void
   location: Coordinates | null
+  /** Reverse-geocoded human-readable address for `location`, when available. */
+  locationAddress: string | null
   locationError: string | null
   presenceError: string | null
   pickedLocation: Coordinates | null
@@ -37,6 +39,7 @@ export function DutyPanel({
   locationSource,
   onLocationSourceChange,
   location,
+  locationAddress,
   locationError,
   presenceError,
   pickedLocation,
@@ -81,16 +84,21 @@ export function DutyPanel({
             <option key={key} value={key}>Demo: {place.label}</option>
           ))}
         </select>
-        <span className="text-xs text-slate-500">
-          {location
-            ? `${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}`
-            : locationError
-              ? ''
-              : locationSource === 'map'
-                ? 'Not set yet'
-                : 'Locating…'}
-        </span>
       </div>
+      <p className="mt-1 text-xs text-slate-500">
+        {location
+          ? (locationAddress ?? 'Resolving address…')
+          : locationError
+            ? ''
+            : locationSource === 'map'
+              ? 'Not set yet'
+              : 'Locating…'}
+      </p>
+      {location && (
+        <p className="font-mono text-[11px] text-slate-600">
+          {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}
+        </p>
+      )}
       {midCallIssue && (
         <div className="mt-3 rounded-xl border border-amber-600/50 bg-amber-950/30 p-3">
           <p className="text-sm font-bold text-amber-300">Unavailable — {midCallIssue.reason}</p>
