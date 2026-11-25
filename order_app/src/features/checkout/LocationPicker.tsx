@@ -15,7 +15,7 @@
 
 import { AppleMaps, GoogleMaps } from 'expo-maps';
 import * as Location from 'expo-location';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/ui';
@@ -51,6 +51,8 @@ const DEFAULT_ZOOM = 16;
 /** Accuracy (m) attributed to a hand-placed pin that isn't a live GPS fix. */
 const MANUAL_ACCURACY_M = 30;
 const GEOCODE_DEBOUNCE_MS = 450;
+/** How long a camera move the picker itself started keeps arriving for. */
+const SELF_MOVE_SETTLE_MS = 1200;
 
 type MapRef = { setCameraPosition: (c?: {
   coordinates?: { latitude?: number; longitude?: number };
@@ -70,6 +72,19 @@ function formatAddress(a: Location.LocationGeocodedAddress | undefined): string 
   return line || a.name || '';
 }
 
+/**
+ * Recentre the camera, tolerating a native view that is not attached — it is
+ * absent for a moment on mount and again once the screen is left, and the
+ * rejection would otherwise surface as a raw error over the order.
+ */
+async function moveCamera(map: MapRef | null, latitude: number, longitude: number) {
+  try {
+    await map?.setCameraPosition({ coordinates: { latitude, longitude }, zoom: DEFAULT_ZOOM });
+  } catch {
+    // The pin still holds the point; only the view failed to follow.
+  }
+}
+
 export function LocationPicker({ onChange, initialRegion, focusPoint }: LocationPickerProps) {
   const theme = useTheme();
   const mapRef = useRef<MapRef | null>(null);
@@ -84,9 +99,11 @@ export function LocationPicker({ onChange, initialRegion, focusPoint }: Location
   const accuracyRef = useRef(MANUAL_ACCURACY_M);
   const initializedRef = useRef(false);
   const geocodeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Until this moment, camera moves are the picker's own doing, not a pan.
+  const selfMoveUntilRef = useRef(0);
 
-  /** Reverse-geocode the current centre, then report it upward. */
-  const resolveAndEmit = useCallback(async () => {
+  /** Reverse-geocode the current centre into the picker's own address line. */
+  const resolveCentre = useCallback(async (): Promise<string> => {
     const { latitude, longitude } = centreRef.current;
     setResolving(true);
     let line = '';
@@ -99,8 +116,15 @@ export function LocationPicker({ onChange, initialRegion, focusPoint }: Location
       setResolving(false);
     }
     setAddress(line);
+    return line;
+  }, []);
+
+  /** Resolve the centre and report it upward — only when the pin is the author. */
+  const resolveAndEmit = useCallback(async () => {
+    const line = await resolveCentre();
+    const { latitude, longitude } = centreRef.current;
     onChange({ latitude, longitude, accuracy: accuracyRef.current, address: line });
-  }, [onChange]);
+  }, [resolveCentre, onChange]);
 
   const scheduleResolve = useCallback(() => {
     if (geocodeTimer.current) clearTimeout(geocodeTimer.current);
@@ -117,6 +141,9 @@ export function LocationPicker({ onChange, initialRegion, focusPoint }: Location
         initializedRef.current = true;
         return;
       }
+      // Recentring the pin ourselves also moves the camera. Resolving that
+      // would overwrite the address the customer just chose or is still typing.
+      if (Date.now() < selfMoveUntilRef.current) return;
       // A manual pan is no longer a GPS-grade fix.
       accuracyRef.current = MANUAL_ACCURACY_M;
       scheduleResolve();
@@ -137,10 +164,8 @@ export function LocationPicker({ onChange, initialRegion, focusPoint }: Location
       centreRef.current = { latitude, longitude };
       accuracyRef.current = accuracy ?? MANUAL_ACCURACY_M;
       initializedRef.current = true;
-      await mapRef.current?.setCameraPosition({
-        coordinates: { latitude, longitude },
-        zoom: DEFAULT_ZOOM,
-      });
+      selfMoveUntilRef.current = Date.now() + SELF_MOVE_SETTLE_MS;
+      await moveCamera(mapRef.current, latitude, longitude);
       await resolveAndEmit();
     } catch {
       // Keep the current pin; the user can place it by hand.
@@ -149,35 +174,36 @@ export function LocationPicker({ onChange, initialRegion, focusPoint }: Location
     }
   }, [resolveAndEmit]);
 
-  // Try for a precise fix as soon as the picker opens.
+  // No fix is taken on mount: the address starts empty and stays that way until
+  // the customer types one, drags the pin, or asks for their location.
   useEffect(() => {
-    useMyLocation();
     return () => {
       if (geocodeTimer.current) clearTimeout(geocodeTimer.current);
     };
-    // Run once on mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Field → map: recentre the pin on a coordinate the parent resolved from the
-  // typed address, then reverse-geocode & report it so point and label agree.
+  // Field → map: recentre the pin on a coordinate the parent resolved. Nothing
+  // is reported back — the parent already holds the point and a better label.
   useEffect(() => {
     if (!focusPoint) return;
     (async () => {
       centreRef.current = { latitude: focusPoint.latitude, longitude: focusPoint.longitude };
       accuracyRef.current = MANUAL_ACCURACY_M;
       initializedRef.current = true;
-      await mapRef.current?.setCameraPosition({
-        coordinates: { latitude: focusPoint.latitude, longitude: focusPoint.longitude },
-        zoom: DEFAULT_ZOOM,
-      });
-      await resolveAndEmit();
+      selfMoveUntilRef.current = Date.now() + SELF_MOVE_SETTLE_MS;
+      await moveCamera(mapRef.current, focusPoint.latitude, focusPoint.longitude);
+      await resolveCentre();
     })();
-    // Re-run only when the parent pushes a new target.
+    // Re-run only when the parent pushes a new target (resolveCentre is stable).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusPoint]);
 
-  const cameraPosition = { coordinates: start, zoom: DEFAULT_ZOOM };
+  // Only the opening view. Held steady so a re-render — the parent gets one per
+  // keystroke — never looks like a fresh camera instruction to the native map.
+  const cameraPosition = useMemo(
+    () => ({ coordinates: start, zoom: DEFAULT_ZOOM }),
+    [start]
+  );
 
   return (
     <View style={[styles.wrap, { borderColor: theme.border }]}>

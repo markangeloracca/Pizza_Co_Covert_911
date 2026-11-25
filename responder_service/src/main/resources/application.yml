@@ -42,6 +42,10 @@ app:
       responders-presence-updated: responders.presence-updated
       dispatches-assigned: dispatches.assigned
       dispatches-status-changed: dispatches.status-changed
+  archive:
+    # Shared investigation password for GET /api/v1/responders/archive/**, independent of a responder's
+    # own Keycloak login. Override in production via the ARCHIVE_INVESTIGATION_PASSWORD env var.
+    investigation-password: ${ARCHIVE_INVESTIGATION_PASSWORD:Investigate-PizzaCo-2026}
 management:
   endpoints:
     web:

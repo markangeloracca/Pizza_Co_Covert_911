@@ -1,7 +1,6 @@
 /**
  * Tracks the active delivery order ID for covert live GPS sharing.
  *
- * Covertness (CLAUDE.md):
  *  • Begins when an order is placed or when an active order is viewed.
  *  • Stops immediately when the order reaches `DELIVERED`.
  *  • On `ORDER_CANCELLED`, the app does NOT know whether the customer entered

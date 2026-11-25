@@ -1,0 +1,90 @@
+{
+  "search": "-path:\"00 Index\"",
+  "showTags": false,
+  "showAttachments": false,
+  "hideUnresolved": false,
+  "showOrphans": true,
+  "colorGroups": [
+    {
+      "query": "tag:#gateway",
+      "color": {
+        "a": 1,
+        "rgb": 9323693
+      }
+    },
+    {
+      "query": "tag:#iam",
+      "color": {
+        "a": 1,
+        "rgb": 12597547
+      }
+    },
+    {
+      "query": "tag:#microservice",
+      "color": {
+        "a": 1,
+        "rgb": 3049153
+      }
+    },
+    {
+      "query": "tag:#controller",
+      "color": {
+        "a": 1,
+        "rgb": 2600544
+      }
+    },
+    {
+      "query": "tag:#service",
+      "color": {
+        "a": 1,
+        "rgb": 6139362
+      }
+    },
+    {
+      "query": "tag:#repository",
+      "color": {
+        "a": 1,
+        "rgb": 13937677
+      }
+    },
+    {
+      "query": "tag:#database",
+      "color": {
+        "a": 1,
+        "rgb": 12154638
+      }
+    },
+    {
+      "query": "tag:#kafka-topic",
+      "color": {
+        "a": 1,
+        "rgb": 15105570
+      }
+    },
+    {
+      "query": "tag:#socket-event",
+      "color": {
+        "a": 1,
+        "rgb": 15221651
+      }
+    },
+    {
+      "query": "tag:#client",
+      "color": {
+        "a": 1,
+        "rgb": 1482885
+      }
+    },
+    {
+      "query": "path:\"flows\"",
+      "color": {
+        "a": 1,
+        "rgb": 8359053
+      }
+    }
+  ],
+  "showArrow": true,
+  "textFadeMultiplier": 0,
+  "nodeSizeMultiplier": 1,
+  "lineSizeMultiplier": 1
+}

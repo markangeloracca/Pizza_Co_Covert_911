@@ -1,5 +1,6 @@
 import type { DrivingRoute } from "@/services/routing"
 import type {
+  DispatchAssignment,
   Incident,
   ResponderUnit,
   TriageOverrideRequest,
@@ -8,6 +9,8 @@ import type {
 export interface IncidentDialogProps {
   incident: Incident | null
   responders: ResponderUnit[]
+  /** Dispatch assignment log; drives the stacked response timeline. */
+  assignments?: DispatchAssignment[]
   route?: DrivingRoute
   traversedTrail?: [number, number][]
   onFrameRouteOnMap?: (incidentId: string) => void

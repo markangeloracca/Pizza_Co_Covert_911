@@ -62,6 +62,13 @@ body:json {
   }
 }
 
+assert {
+  res.status: eq 200
+  res.body.incidentCategory: eq VIOLENT_ASSAULT
+  res.body.priorityLevel: eq PRIORITY_1_CRITICAL_IMMEDIATE
+  res.body.suspectStatus: eq SUSPECT_ON_SCENE_ARMED_OR_IMMINENT_DANGER
+}
+
 docs {
   # Preview Decoding Covert `OrderPlacedEvent` (`POST /api/v1/adapter/decode-preview`)
   

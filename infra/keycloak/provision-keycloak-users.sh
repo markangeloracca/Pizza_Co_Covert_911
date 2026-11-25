@@ -32,6 +32,18 @@ else
     -s ssoSessionMaxLifespan=36000
 fi
 
+# Mobile clients ask for the `offline_access` scope so a signed-in customer is
+# not sent back to the sign-in screen every 30 minutes. Offline sessions ignore
+# the SSO timeouts above and use these instead: a 7-day sliding idle window
+# with a 30-day absolute cap (OWASP ASVS 5.0 V10.4.8). Re-applied on every run
+# so an existing realm picks it up. Only clients that request `offline_access`
+# are affected, so browser sessions keep the timeouts set above.
+echo "==> Setting offline session lifetimes (7d idle / 30d max)..."
+docker exec "${CONTAINER}" "${KCADM}" update "realms/${REALM}" \
+  -s offlineSessionIdleTimeout=604800 \
+  -s offlineSessionMaxLifespanEnabled=true \
+  -s offlineSessionMaxLifespan=2592000
+
 docker exec "${CONTAINER}" "${KCADM}" update "realms/${REALM}/users/profile" \
   -s 'unmanagedAttributePolicy=ENABLED' > /dev/null 2>&1 || true
 

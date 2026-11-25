@@ -62,3 +62,53 @@ export interface Coordinates {
   latitude: number
   longitude: number
 }
+
+/** One entry in a responder's activity log: a duty change or a dispatch lifecycle event. */
+export interface ArchiveLogEntry {
+  logId: string
+  responderId: string
+  incidentId: string | null
+  eventType: string
+  status: string | null
+  reason: string | null
+  lat: number | null
+  lng: number | null
+  occurredAt: string
+}
+
+/** A resolved incident's investigation-archive summary (GET /api/v1/responders/archive). */
+export interface ArchivedIncidentSummary {
+  incidentId: string
+  responderId: string
+  orderId: string | null
+  priorityLevel: string | null
+  incidentCategory: string | null
+  suspectStatus: string | null
+  subject: { name?: string | null; phone?: string | null; homeAddress?: string | null } | null
+  dispatchedAt: string | null
+  resolvedAt: string
+  archivedAt: string
+  logEntryCount: number
+}
+
+export interface ArchivedIncidentDetail {
+  summary: ArchivedIncidentSummary
+  entries: ArchiveLogEntry[]
+}
+
+/** One responder shift's action report (GET /api/v1/responders/archive/shifts): login to logout. */
+export interface ArchivedShiftSummary {
+  shiftId: string
+  responderId: string
+  responderName: string | null
+  responderCallsign: string | null
+  loginAt: string
+  logoutAt: string
+  archivedAt: string
+  logEntryCount: number
+}
+
+export interface ArchivedShiftDetail {
+  summary: ArchivedShiftSummary
+  entries: ArchiveLogEntry[]
+}

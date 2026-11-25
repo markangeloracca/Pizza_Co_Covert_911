@@ -26,6 +26,11 @@ script:post-response {
   }
 }
 
+assert {
+  res.status: eq 200
+  res.body.length: gte 0
+}
+
 docs {
   # List Decoded Incidents (`GET /api/v1/dispatch/incidents`)
   

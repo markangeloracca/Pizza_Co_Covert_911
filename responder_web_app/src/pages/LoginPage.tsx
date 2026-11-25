@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { unlockAlerts } from '@/hooks'
-import { login } from '@/services'
+import { login, logSessionLogin } from '@/services'
 
 export function LoginPage() {
   const [username, setUsername] = useState('')
@@ -16,6 +16,7 @@ export function LoginPage() {
     setError(null)
     try {
       await login(username.trim(), password)
+      await logSessionLogin().catch(() => undefined) // best-effort: the shift log shouldn't block sign-in
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed')
       setPassword('')
