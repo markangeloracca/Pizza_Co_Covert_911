@@ -104,7 +104,7 @@ export function ArchivePage({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="mx-auto max-w-2xl px-4 pb-16 pt-4">
+    <div className="mx-auto w-full max-w-5xl px-4 pb-16 pt-4 sm:px-6 lg:px-8">
       <header className="flex items-center justify-between gap-3">
         <button onClick={onClose} className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white">
           <ArrowLeft className="h-4 w-4" /> Back to dispatches

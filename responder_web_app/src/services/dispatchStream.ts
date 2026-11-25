@@ -1,7 +1,11 @@
-// Live dispatch alerts: Server-Sent Events from responder_service, read with fetch so the Keycloak token can be sent
+// Live dispatch alerts: Engine.IO v4 / Socket.IO v4 long-polling from responder_service,
+// mounted under /api/v1/responders/socket.io so api-gateway's existing ROLE_RESPONDER JWT
+// check + X-User-Id header relay apply to every poll — same auth boundary as every other
+// responder API call.
+import { io, type Socket } from 'socket.io-client'
 import type { Dispatch, StreamState } from '@/types'
-import { AuthError } from './auth'
-import { authorizedFetch } from './api'
+import { AuthError, getAccessToken, loadSession, onSessionChange } from './auth'
+import { API_BASE } from './api'
 
 export type StreamEvent =
   | { type: 'snapshot'; serverTime: string; dispatches: Dispatch[] }
@@ -14,79 +18,26 @@ interface Handlers {
 }
 
 const RETRY_DELAYS_MS = [500, 1_000, 2_000, 5_000, 10_000]
-/** The server sends a keep-alive every 10 s; missing two of them means the connection is dead. */
-const STALL_TIMEOUT_MS = 25_000
-
-function parseEvent(block: string): StreamEvent | null {
-  let name = 'message'
-  const data: string[] = []
-  for (const line of block.split('\n')) {
-    if (line.startsWith('event:')) name = line.slice(6).trim()
-    else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
-  }
-  if (data.length === 0) return null
-  const payload = JSON.parse(data.join('\n'))
-  if (name === 'snapshot') return { type: 'snapshot', serverTime: payload.serverTime, dispatches: payload.dispatches }
-  if (name === 'dispatch:assigned' || name === 'dispatch:updated' || name === 'dispatch:revoked') {
-    return { type: name, dispatch: payload as Dispatch }
-  }
-  return null
-}
+/** Recreate the socket this long before the access token expires, so a fresh one is always used. */
+const REFRESH_MARGIN_BEFORE_EXPIRY_MS = 45_000
 
 /** Keeps a live connection open, reconnecting with backoff. Returns a function that closes it. */
 export function openDispatchStream({ onEvent, onStateChange, onAuthLost }: Handlers): () => void {
   let closed = false
   let attempt = 0
-  let controller: AbortController | null = null
+  let socket: Socket | null = null
   let retryTimer: ReturnType<typeof setTimeout> | undefined
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined
 
-  const connect = async () => {
-    controller = new AbortController()
-    const stall = { timer: undefined as ReturnType<typeof setTimeout> | undefined }
-    const resetStallTimer = () => {
-      clearTimeout(stall.timer)
-      stall.timer = setTimeout(() => controller?.abort(), STALL_TIMEOUT_MS)
-    }
-    onStateChange(attempt === 0 ? 'connecting' : 'reconnecting')
-    try {
-      const response = await authorizedFetch('/api/v1/responders/stream', {
-        headers: { Accept: 'text/event-stream' },
-        signal: controller.signal,
-        cache: 'no-store',
-      })
-      if (!response.ok || !response.body) throw new Error(`Stream failed (${response.status})`)
+  const teardownSocket = () => {
+    clearTimeout(refreshTimer)
+    socket?.removeAllListeners()
+    socket?.disconnect()
+    socket = null
+  }
 
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-      let buffer = ''
-      resetStallTimer()
-      for (;;) {
-        const { value, done } = await reader.read()
-        if (done) break
-        resetStallTimer()
-        buffer += value.replace(/\r\n/g, '\n')
-        let boundary = buffer.indexOf('\n\n')
-        while (boundary !== -1) {
-          const event = parseEvent(buffer.slice(0, boundary))
-          buffer = buffer.slice(boundary + 2)
-          if (event) {
-            if (event.type === 'snapshot') {
-              attempt = 0
-              onStateChange('live')
-            }
-            onEvent(event)
-          }
-          boundary = buffer.indexOf('\n\n')
-        }
-      }
-    } catch (error) {
-      if (error instanceof AuthError) {
-        closed = true
-        onAuthLost()
-        return
-      }
-    } finally {
-      clearTimeout(stall.timer)
-    }
+  const retry = () => {
+    teardownSocket()
     if (closed) return
     const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)]
     attempt += 1
@@ -94,10 +45,66 @@ export function openDispatchStream({ onEvent, onStateChange, onAuthLost }: Handl
     retryTimer = setTimeout(() => void connect(), delay)
   }
 
+  const scheduleProactiveRefresh = () => {
+    clearTimeout(refreshTimer)
+    const expiresAt = loadSession()?.accessTokenExpiresAt
+    const delay = expiresAt ? Math.max(0, expiresAt - Date.now() - REFRESH_MARGIN_BEFORE_EXPIRY_MS) : REFRESH_MARGIN_BEFORE_EXPIRY_MS
+    refreshTimer = setTimeout(retry, delay)
+  }
+
+  const connect = async () => {
+    onStateChange(attempt === 0 ? 'connecting' : 'reconnecting')
+    let token: string
+    try {
+      token = await getAccessToken(attempt > 0)
+    } catch (error) {
+      if (error instanceof AuthError) {
+        closed = true
+        onAuthLost()
+        return
+      }
+      retry()
+      return
+    }
+
+    socket = io(API_BASE || window.location.origin, {
+      path: '/api/v1/responders/socket.io',
+      transports: ['polling'],
+      upgrade: false,
+      // Retries are driven by this module (so a fresh token is fetched every time); the
+      // library's own reconnection would otherwise keep reusing the now-stale extraHeaders.
+      reconnection: false,
+      extraHeaders: { Authorization: `Bearer ${token}` },
+    })
+
+    socket.on('snapshot', (payload: { serverTime: string; dispatches: Dispatch[] }) => {
+      attempt = 0
+      onStateChange('live')
+      scheduleProactiveRefresh()
+      onEvent({ type: 'snapshot', serverTime: payload.serverTime, dispatches: payload.dispatches })
+    })
+    for (const type of ['dispatch:assigned', 'dispatch:updated', 'dispatch:revoked'] as const) {
+      socket.on(type, (dispatch: Dispatch) => onEvent({ type, dispatch }))
+    }
+    socket.on('connect_error', retry)
+    socket.on('disconnect', (reason) => {
+      if (reason !== 'io client disconnect') retry()
+    })
+  }
+
+  const unsubscribeSessionChange = onSessionChange((session) => {
+    if (!session) {
+      closed = true
+      teardownSocket()
+      clearTimeout(retryTimer)
+    }
+  })
+
   void connect()
   return () => {
     closed = true
     clearTimeout(retryTimer)
-    controller?.abort()
+    teardownSocket()
+    unsubscribeSessionChange()
   }
 }

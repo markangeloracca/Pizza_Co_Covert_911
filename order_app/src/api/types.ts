@@ -124,29 +124,48 @@ export interface AuthService {
 }
 
 /**
- * Identity verification (Stripe Identity) — a sign-up add-on that confirms the
- * authenticated user is a real person with valid ID. Not wired to a backend
- * route yet; the interface is kept so the onboarding flow is navigable and the
- * real integration drops in later with no UI change.
+ * Identity verification — confirms the signed-in customer is a real person
+ * holding valid ID, as a sign-up step.
+ *
+ * The app holds no verification configuration and sees no verified output. It
+ * asks the backend to open a session, hands the two returned values straight
+ * to the native sheet, and afterwards asks the backend what the outcome was.
+ * Who the customer is never appears in a request: the gateway derives it from
+ * the verified token and the backend scopes everything to that.
  */
 export type IdentityStatus =
   | 'unstarted'
   | 'requires_input'
   | 'processing'
   | 'verified'
-  | 'requires_action'
   | 'canceled';
 
+/** What the native sheet needs, and nothing else. */
 export interface IdentitySession {
   sessionId: string;
-  clientSecret: string;
-  status: IdentityStatus;
+  /**
+   * Single-use and expires after an hour. Passed to the sheet and dropped —
+   * never persisted, never logged, never put in a URL (provider guidance).
+   */
+  ephemeralKeySecret: string;
 }
 
+/** The current state of the signed-in customer's check. */
+export interface IdentityState {
+  status: IdentityStatus;
+  /** Ordinary customer wording, authored by the backend. */
+  message: string;
+}
+
+/**
+ * Note there is no `runVerification`: the native SDK drives the capture sheet
+ * through its own hook, so the sheet is not something this port can present.
+ */
 export interface IdentityService {
+  /** Starts a check, or resumes one already in progress. */
   createSession(): Promise<IdentitySession>;
-  runVerification(sessionId: string): Promise<IdentityStatus>;
-  getStatus(sessionId: string): Promise<IdentityStatus>;
+  /** The signed-in customer's current status. */
+  getStatus(): Promise<IdentityState>;
 }
 
 /**
