@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Archive, BellRing, LogOut, X } from 'lucide-react'
 import { ConnectionBadge, DispatchCard, DispatchHistory, DutyPanel } from '@/components'
 import { unlockAlerts, useAlert, useDispatchFeed, useLocation, usePresence } from '@/hooks'
@@ -49,13 +49,27 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
   const { location, error: locationError } = useLocation(locationSource, pickedLocation)
   const presenceError = usePresence(onDuty, location)
   const { alert, acknowledge } = useAlert()
+  // Dispatches we auto-corrected away: still DISPATCHED in our own records (we never decline
+  // them), but command center has already been told we're off duty for them, so they should
+  // never render as if we're still holding them.
+  const offDutyCorrectedIds = useRef<Set<string>>(new Set())
 
   const onNewDispatch = useCallback(
     (d: Dispatch) => {
+      if (onDuty !== true) {
+        // Command center still thinks we're available (e.g. a stale presence from a dropped
+        // session). Re-asserting off-duty presence — not declining — tells it the truth: the
+        // command center already re-triages an incident still held by a responder who just
+        // went off duty, so this reaches another responder without this one ever looking like
+        // it deliberately rejected the dispatch.
+        offDutyCorrectedIds.current.add(d.incidentId)
+        updatePresence(false, location).catch(() => undefined)
+        return
+      }
       alert('New distress-alert dispatch', d.location?.fullAddress ?? 'Open the responder app for details')
       setBanner({ kind: 'new', text: 'New distress-alert dispatch — review and accept below.' })
     },
-    [alert],
+    [alert, onDuty, location],
   )
   const onRevoked = useCallback((d: Dispatch) => {
     setBanner({ kind: 'revoked', text: `Command center reassigned #${d.incidentId.slice(0, 8).toUpperCase()} to another unit.` })
@@ -69,6 +83,7 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
 
   const active = dispatches
     .filter(isActive)
+    .filter((d) => !offDutyCorrectedIds.current.has(d.incidentId))
     .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime())
   const finished = dispatches
     .filter((d) => !isActive(d))
