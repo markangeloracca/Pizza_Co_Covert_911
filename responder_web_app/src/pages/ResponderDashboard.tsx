@@ -124,7 +124,7 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
   }
 
   return (
-    <div className="mx-auto max-w-2xl px-4 pb-16 pt-4">
+    <div className="mx-auto w-full max-w-[1600px] px-4 pb-16 pt-4 sm:px-6 lg:px-8">
       <header className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wide text-emerald-400">{session.callsign}</p>
@@ -174,48 +174,52 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
         </div>
       )}
 
-      <div className="mt-4">
-        <DutyPanel
-          onDuty={onDuty === true}
-          canGoOffDuty={active.length === 0}
-          onToggle={toggleDuty}
-          locationSource={locationSource}
-          onLocationSourceChange={changeLocationSource}
-          location={location}
-          locationError={locationError}
-          presenceError={presenceError}
-          pickedLocation={pickedLocation}
-          onPickLocation={pickLocation}
-        />
-      </div>
+      <div className="mt-6 grid gap-6 lg:grid-cols-[360px_1fr] lg:items-start">
+        <div className="lg:sticky lg:top-6">
+          <DutyPanel
+            onDuty={onDuty === true}
+            canGoOffDuty={active.length === 0}
+            onToggle={toggleDuty}
+            locationSource={locationSource}
+            onLocationSourceChange={changeLocationSource}
+            location={location}
+            locationError={locationError}
+            presenceError={presenceError}
+            pickedLocation={pickedLocation}
+            onPickLocation={pickLocation}
+          />
+        </div>
 
-      <section className="mt-6 space-y-4" aria-label="Active dispatches">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-          {active.length > 1 ? `${active.length} active dispatches` : 'Current dispatch'}
-        </h2>
-        {active.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-slate-700 p-8 text-center text-sm text-slate-400">
-            {onDuty
-              ? 'Standing by. You’ll be alerted the moment the command center dispatches you.'
-              : 'Go on duty to receive distress-alert dispatches.'}
-          </p>
-        ) : (
-          active.map((d) => (
-            <DispatchCard
-              key={d.incidentId}
-              dispatch={d}
-              myLocation={location}
-              callsign={session.callsign}
-              alertLatencyMs={alertLatencyMs.get(d.incidentId)}
-              now={now}
-              onAction={handleAction}
-            />
-          ))
-        )}
-      </section>
+        <div className="space-y-8">
+          <section className="space-y-4" aria-label="Active dispatches">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              {active.length > 1 ? `${active.length} active dispatches` : 'Current dispatch'}
+            </h2>
+            {active.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-slate-700 p-8 text-center text-sm text-slate-400">
+                {onDuty
+                  ? 'Standing by. You’ll be alerted the moment the command center dispatches you.'
+                  : 'Go on duty to receive distress-alert dispatches.'}
+              </p>
+            ) : (
+              <div className={active.length > 1 ? 'grid gap-4 xl:grid-cols-2' : ''}>
+                {active.map((d) => (
+                  <DispatchCard
+                    key={d.incidentId}
+                    dispatch={d}
+                    myLocation={location}
+                    callsign={session.callsign}
+                    alertLatencyMs={alertLatencyMs.get(d.incidentId)}
+                    now={now}
+                    onAction={handleAction}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
 
-      <div className="mt-8">
-        <DispatchHistory dispatches={finished} />
+          <DispatchHistory dispatches={finished} />
+        </div>
       </div>
     </div>
   )
