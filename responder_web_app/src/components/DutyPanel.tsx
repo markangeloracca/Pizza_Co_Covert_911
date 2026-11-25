@@ -3,9 +3,20 @@ import { DEMO_LOCATIONS } from '@/hooks'
 import type { Coordinates } from '@/types'
 import { LocationPicker } from './LocationPicker'
 
+function formatCountdown(totalSeconds: number) {
+  const m = Math.floor(totalSeconds / 60)
+  const s = totalSeconds % 60
+  return `${m}:${s.toString().padStart(2, '0')}`
+}
+
 interface Props {
   onDuty: boolean
   canGoOffDuty: boolean
+  /** True once at least one active dispatch has been accepted, not merely offered. */
+  hasAcceptedDispatch: boolean
+  /** Set while the responder is sorting out a mid-call issue (a requested transfer). */
+  midCallIssue: { reason: string; secondsRemaining: number } | null
+  onResolveMidCallIssue: () => void
   onToggle: () => void
   locationSource: string
   onLocationSourceChange: (source: string) => void
@@ -21,6 +32,9 @@ interface Props {
 export function DutyPanel({
   onDuty,
   canGoOffDuty,
+  hasAcceptedDispatch,
+  midCallIssue,
+  onResolveMidCallIssue,
   onToggle,
   locationSource,
   onLocationSourceChange,
@@ -31,14 +45,18 @@ export function DutyPanel({
   pickedLocation,
   onPickLocation,
 }: Props) {
+  // A pending, unanswered offer still blocks going off duty (toggleDisabled), but the
+  // responder hasn't committed to anything yet, so the status label itself stays "On duty"
+  // until they actually accept.
+  const busy = onDuty && hasAcceptedDispatch
   const toggleDisabled = onDuty && !canGoOffDuty
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4" aria-label="Duty status">
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-wide text-slate-500">Duty status</p>
-          <p className={`text-lg font-bold ${onDuty ? 'text-emerald-300' : 'text-slate-300'}`}>
-            {onDuty ? 'On duty — receiving dispatches' : 'Off duty'}
+          <p className={`text-lg font-bold ${midCallIssue || busy ? 'text-amber-300' : onDuty ? 'text-emerald-300' : 'text-slate-300'}`}>
+            {midCallIssue ? 'On duty — unavailable' : busy ? 'Busy — on an active dispatch' : onDuty ? 'On duty — receiving dispatches' : 'Off duty'}
           </p>
         </div>
         <button
@@ -80,6 +98,20 @@ export function DutyPanel({
         <p className="font-mono text-[11px] text-slate-600">
           {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}
         </p>
+      )}
+      {midCallIssue && (
+        <div className="mt-3 rounded-xl border border-amber-600/50 bg-amber-950/30 p-3">
+          <p className="text-sm font-bold text-amber-300">Unavailable — {midCallIssue.reason}</p>
+          <p className="mt-1 font-mono text-xs text-amber-200">
+            Auto-available again in {formatCountdown(midCallIssue.secondsRemaining)}
+          </p>
+          <button
+            onClick={onResolveMidCallIssue}
+            className="mt-2 inline-flex min-h-9 items-center rounded-lg bg-amber-500 px-3 text-xs font-bold text-slate-950 hover:bg-amber-400"
+          >
+            Issue resolved — I’m ready
+          </button>
+        </div>
       )}
       {locationError && (
         <p role="status" className="mt-2 rounded-lg bg-amber-400/10 px-3 py-2 text-xs text-amber-200">

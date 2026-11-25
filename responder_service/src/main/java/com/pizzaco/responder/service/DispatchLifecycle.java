@@ -18,7 +18,11 @@ public enum DispatchLifecycle {
         }
         return switch (next) {
             case ACCEPTED -> this == DISPATCHED;
-            case DECLINED -> this == DISPATCHED || this == ACCEPTED;
+            // EN_ROUTE -> DECLINED: a responder already en route can request a transfer (vehicle
+            // trouble, a personal emergency, etc.) - command_center_service's decline handling
+            // already re-triages to another responder regardless of the prior state, so this
+            // needs no changes on that side.
+            case DECLINED -> this == DISPATCHED || this == ACCEPTED || this == EN_ROUTE;
             case EN_ROUTE, ON_SCENE, RESOLVED -> this != DISPATCHED && next.ordinal() > ordinal();
             default -> false;
         };
