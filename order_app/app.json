@@ -10,10 +10,7 @@
     "ios": {
       "icon": "./assets/expo.icon",
       "supportsTablet": true,
-      "bundleIdentifier": "com.pizzaco.orderapp",
-      "infoPlist": {
-        "NSCameraUsageDescription": "Pizza Co. uses the camera to take a picture of your ID when you verify your account."
-      }
+      "bundleIdentifier": "com.pizzaco.orderapp"
     },
     "android": {
       "package": "com.pizzaco.orderapp",
@@ -47,8 +44,7 @@
         }
       ],
       "expo-maps",
-      "expo-secure-store",
-      "./plugins/withMaterialTheme"
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

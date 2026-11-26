@@ -30,10 +30,6 @@ CLAUDE.md
 .pids/
 .logs/
 
-# Local secrets for identity_service. The real file belongs in ~/.pizzaco/,
-# but guard against a copy landing here. stripe.env.example is committed.
-stripe.env
-
 # Obsidian
 # The only vault is docs/obsidian-vault/. Ignore Obsidian config everywhere else
 # (for example a vault opened by accident at the repo root or in docs/).
