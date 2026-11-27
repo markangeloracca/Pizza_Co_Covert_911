@@ -4,6 +4,21 @@ import type { Dispatch, StreamState } from '@/types'
 
 const FALLBACK_POLL_MS = 10_000
 
+/**
+ * Whether `incoming` is at least as recent as `current`. Stream events, snapshots and refetches
+ * can arrive out of order (a fetch started before a withdrawal can resolve after it), so an older
+ * copy must never overwrite a newer one, or a stood-down call would come back as active.
+ */
+function isAtLeastAsRecent(incoming: Dispatch, current: Dispatch | undefined): boolean {
+  if (!current) return true
+  const incomingAt = Date.parse(incoming.updatedAt)
+  const currentAt = Date.parse(current.updatedAt)
+  if (Number.isNaN(incomingAt) || Number.isNaN(currentAt)) return true
+  if (incomingAt !== currentAt) return incomingAt > currentAt
+  // Same millisecond: the copy that has seen more status changes is the newer one.
+  return (incoming.statusHistory?.length ?? 0) >= (current.statusHistory?.length ?? 0)
+}
+
 interface Options {
   /** Called once per new distress-alert dispatch. */
   onNewDispatch: (dispatch: Dispatch) => void
@@ -25,7 +40,11 @@ export function useDispatchFeed({ onNewDispatch, onRevoked }: Options) {
   const known = useRef(new Set<string>())
 
   const upsert = useCallback((dispatch: Dispatch) => {
-    setDispatches((previous) => new Map(previous).set(dispatch.incidentId, dispatch))
+    setDispatches((previous) =>
+      isAtLeastAsRecent(dispatch, previous.get(dispatch.incidentId))
+        ? new Map(previous).set(dispatch.incidentId, dispatch)
+        : previous,
+    )
   }, [])
 
   const replaceAll = useCallback((list: Dispatch[], announceNew: boolean) => {
@@ -34,7 +53,16 @@ export function useDispatchFeed({ onNewDispatch, onRevoked }: Options) {
       known.current.add(dispatch.incidentId)
       if (isNew && announceNew && dispatch.status === 'DISPATCHED') callbacks.current.onNewDispatch(dispatch)
     }
-    setDispatches(new Map(list.map((d) => [d.incidentId, d])))
+    // The list is the full set, but keep whichever copy of each dispatch is newer.
+    setDispatches(
+      (previous) =>
+        new Map(
+          list.map((d) => {
+            const current = previous.get(d.incidentId)
+            return [d.incidentId, isAtLeastAsRecent(d, current) ? d : current!]
+          }),
+        ),
+    )
   }, [])
 
   useEffect(() => {
