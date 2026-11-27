@@ -18,7 +18,7 @@
  * (animation-gpu-properties), so this stays smooth inside a recycling list.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -32,10 +32,14 @@ import { Radii, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { Icon } from './Icon';
 
-/** How far the surface travels, and therefore how wide the note may be. */
-const PEEK_WIDTH = 164;
-/** Past this much travel, releasing snaps open rather than back. */
-const OPEN_THRESHOLD = PEEK_WIDTH * 0.38;
+/** How far a card travels, and therefore how wide its note may be. */
+const DEFAULT_PEEK_WIDTH = 164;
+/** How many lines a card's note may run to before it is truncated. */
+const DEFAULT_NOTE_LINES = 4;
+/** Past this fraction of the travel, releasing snaps open rather than back. */
+const OPEN_FRACTION = 0.38;
+/** The chevron has faded out by this fraction of the travel. */
+const GRIP_FADE_FRACTION = 0.35;
 /** A flick this fast decides the direction regardless of distance (px/s). */
 const FLICK_VELOCITY = 450;
 /** A peek is transient: it hides itself again. */
@@ -62,6 +66,17 @@ interface PeekRowProps {
    * `elevated={false}` and let the wrapper draw the lift instead.
    */
   elevated?: boolean;
+  /**
+   * How far the surface slides, and so how wide the note is. A short surface
+   * fits fewer lines, so it has to buy the same text back in width.
+   */
+  peekWidth?: number;
+  /** Lines the note may run to. Must fit the wrapped surface's height. */
+  noteLines?: number;
+  /** Called once each time a peek springs open. */
+  onPeekOpen?: () => void;
+  /** Draw a quiet ring, for when something is pointing this row out. */
+  highlighted?: boolean;
   style?: ViewStyle;
   children: React.ReactNode;
 }
@@ -71,11 +86,18 @@ export function PeekRow({
   resetKey,
   radius = Radii.xl,
   elevated = true,
+  peekWidth = DEFAULT_PEEK_WIDTH,
+  noteLines = DEFAULT_NOTE_LINES,
+  onPeekOpen,
+  highlighted = false,
   style,
   children,
 }: PeekRowProps) {
   const theme = useTheme();
   const translateX = useSharedValue(0);
+  // Held in a ref so a caller passing a fresh closure each render cannot
+  // re-fire the open notification below.
+  const onPeekOpenRef = useRef(onPeekOpen);
   const startX = useSharedValue(0);
   const [open, setOpen] = useState(false);
   const close = useCallback(() => {
@@ -92,6 +114,14 @@ export function PeekRow({
     setOpen(false);
     translateX.set(0);
   }
+
+  useEffect(() => {
+    onPeekOpenRef.current = onPeekOpen;
+  }, [onPeekOpen]);
+
+  useEffect(() => {
+    if (open) onPeekOpenRef.current?.();
+  }, [open]);
 
   // Auto-close after a pause. The cleanup covers closing early, being recycled
   // onto another item, and unmounting mid-peek, so no timer is left behind.
@@ -111,7 +141,7 @@ export function PeekRow({
     .onUpdate((e) => {
       // Left-only, and never past the note's width.
       const next = startX.get() + e.translationX;
-      translateX.set(Math.min(0, Math.max(-PEEK_WIDTH, next)));
+      translateX.set(Math.min(0, Math.max(-peekWidth, next)));
     })
     .onEnd((e) => {
       const isOpen =
@@ -119,8 +149,8 @@ export function PeekRow({
           ? true
           : e.velocityX > FLICK_VELOCITY
             ? false
-            : -translateX.get() > OPEN_THRESHOLD;
-      translateX.set(withSpring(isOpen ? -PEEK_WIDTH : 0, SPRING));
+            : -translateX.get() > peekWidth * OPEN_FRACTION;
+      translateX.set(withSpring(isOpen ? -peekWidth : 0, SPRING));
       runOnJS(setOpen)(isOpen);
     });
 
@@ -131,7 +161,7 @@ export function PeekRow({
   // The note fades and slides the last few pixels in, so it reads as revealed
   // rather than parked behind the surface.
   const noteStyle = useAnimatedStyle(() => {
-    const progress = Math.min(1, -translateX.get() / PEEK_WIDTH);
+    const progress = Math.min(1, -translateX.get() / peekWidth);
     return {
       opacity: progress,
       transform: [{ translateX: (1 - progress) * 20 }],
@@ -140,12 +170,13 @@ export function PeekRow({
 
   // The hint-of-a-hint: visible at rest, gone the moment you pull.
   const gripStyle = useAnimatedStyle(() => ({
-    opacity: 0.3 * (1 - Math.min(1, -translateX.get() / (PEEK_WIDTH * 0.35))),
+    opacity: 0.3 * (1 - Math.min(1, -translateX.get() / (peekWidth * GRIP_FADE_FRACTION))),
   }));
 
   const wrapStyle: ViewStyle = {
     borderRadius: radius,
     ...(elevated ? { boxShadow: ELEVATION } : null),
+    ...(highlighted ? { borderWidth: 2, borderColor: theme.accent } : null),
   };
 
   if (!guide) return <View style={[styles.wrap, wrapStyle, style]}>{children}</View>;
@@ -153,7 +184,7 @@ export function PeekRow({
   return (
     <View style={[styles.wrap, wrapStyle, style]}>
       {/* Behind the surface; the surface's own background hides it at rest. */}
-      <View style={styles.noteLayer} pointerEvents="none">
+      <View style={[styles.noteLayer, { width: peekWidth }]} pointerEvents="none">
         <Animated.View
           style={[
             styles.note,
@@ -162,7 +193,7 @@ export function PeekRow({
           ]}
         >
           <Icon name="info.circle.fill" size={14} color="accent" />
-          <Text style={[styles.noteText, { color: theme.accent }]} numberOfLines={4}>
+          <Text style={[styles.noteText, { color: theme.accent }]} numberOfLines={noteLines}>
             {guide}
           </Text>
         </Animated.View>
@@ -199,7 +230,6 @@ const styles = StyleSheet.create({
     top: 0,
     right: 0,
     bottom: 0,
-    width: PEEK_WIDTH,
     alignItems: 'stretch',
     justifyContent: 'center',
     paddingVertical: Spacing.one,

@@ -7,6 +7,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, GlassSurface, Icon, QuantityStepper, SectionLabel } from '@/components/ui';
 import { FOOD_BLURHASH, Radii, Spacing } from '@/constants/theme';
 import { OptionPeekRow } from '@/features/menu/OptionPeekRow';
+import {
+  TourHint,
+  useFirstGuided,
+  useTourProgress,
+  useTourRunner,
+  useTourStep,
+  useTourStore,
+} from '@/features/tour';
 import { useTheme } from '@/hooks/use-theme';
 import { useCartStore } from '@/store/cart';
 import { useEnsureCodebook } from '@/store/codebook';
@@ -44,6 +52,20 @@ export default function CustomizeItem() {
   // Guide lines for swipe-to-peek; silent if it fails.
   useEnsureCodebook();
 
+  // This screen runs its own walkthrough: it is a native modal, so nothing
+  // mounted on the menu can draw over it.
+  const optionCodes = useMemo(
+    () => [...sizes, ...crusts, ...addOns, ...extras].map((o) => o.code),
+    [sizes, crusts, addOns, extras]
+  );
+  const guidedCode = useFirstGuided(optionCodes);
+  useTourRunner('customize', Boolean(item) && optionCodes.length > 0);
+  const step = useTourStep('customize');
+  const { index, total } = useTourProgress('customize');
+  const signal = useTourStore((s) => s.signal);
+  const advance = useTourStore((s) => s.advance);
+  const stopTour = useTourStore((s) => s.stop);
+
   // Cold entry (deep link / reload) before the menu was ever fetched.
   useEffect(() => {
     if (status === 'idle') load();
@@ -78,6 +100,10 @@ export default function CustomizeItem() {
     });
   };
 
+  const peekOpened = () => signal('peek-opened');
+  const highlight = (code: string) =>
+    step?.id === 'peek-option' && code === guidedCode;
+
   // Derived pricing — never stored.
   const selectedAddOns = resolveOptions(addOns, [...selected]);
   const selectedExtras = resolveOptions(extras, [...selected]);
@@ -101,6 +127,7 @@ export default function CustomizeItem() {
       addOns: selectedAddOns,
       extras: selectedExtras,
     });
+    signal('added-to-cart');
     router.back();
   };
 
@@ -135,6 +162,8 @@ export default function CustomizeItem() {
                   option={o}
                   selected={size?.code === o.code}
                   onToggle={() => setSizeCode(o.code)}
+                  onPeekOpen={peekOpened}
+                  highlighted={highlight(o.code)}
                 />
               ))}
             </View>
@@ -149,6 +178,8 @@ export default function CustomizeItem() {
                   option={o}
                   selected={crust?.code === o.code}
                   onToggle={() => setCrustCode(o.code)}
+                  onPeekOpen={peekOpened}
+                  highlighted={highlight(o.code)}
                 />
               ))}
             </View>
@@ -164,6 +195,8 @@ export default function CustomizeItem() {
                     option={o}
                     selected={selected.has(o.code)}
                     onToggle={() => toggle(o.code)}
+                    onPeekOpen={peekOpened}
+                    highlighted={highlight(o.code)}
                   />
                 ))}
               </View>
@@ -180,6 +213,8 @@ export default function CustomizeItem() {
                     option={o}
                     selected={selected.has(o.code)}
                     onToggle={() => toggle(o.code)}
+                    onPeekOpen={peekOpened}
+                    highlighted={highlight(o.code)}
                   />
                 ))}
               </View>
@@ -192,6 +227,17 @@ export default function CustomizeItem() {
           </View>
         </View>
       </ScrollView>
+
+      {step ? (
+        <TourHint
+          step={step}
+          index={index}
+          total={total}
+          onAdvance={step.gate === 'hard' ? undefined : advance}
+          onDismiss={stopTour}
+          topInset={Spacing.two}
+        />
+      ) : null}
 
       <GlassSurface style={[styles.bar, { paddingBottom: insets.bottom + Spacing.two }]}>
         <Button fullWidth disabled={!canAdd} onPress={handleAdd} testID="item-add-to-cart">

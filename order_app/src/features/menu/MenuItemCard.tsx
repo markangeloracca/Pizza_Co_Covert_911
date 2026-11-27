@@ -12,6 +12,10 @@ interface MenuItemCardProps {
   item: MenuItem;
   /** Open the customize screen for size / crust / add-ons. */
   onOpen: (id: string) => void;
+  /** Called when this card's note is peeked. Must be stable (list item). */
+  onPeekOpen?: () => void;
+  /** Ring this card, for when a hint is referring to it. */
+  highlighted?: boolean;
 }
 
 /**
@@ -25,12 +29,23 @@ interface MenuItemCardProps {
  * guide note for customers who aren't sure what to pick. Items without a note
  * get no gesture and look exactly as before.
  */
-export function MenuItemCard({ item, onOpen }: MenuItemCardProps) {
+export function MenuItemCard({
+  item,
+  onOpen,
+  onPeekOpen,
+  highlighted,
+}: MenuItemCardProps) {
   const theme = useTheme();
   const guide = useGuide(item.id);
 
   return (
-    <PeekRow guide={guide} resetKey={item.id} style={styles.card}>
+    <PeekRow
+      guide={guide}
+      resetKey={item.id}
+      onPeekOpen={onPeekOpen}
+      highlighted={highlighted}
+      style={styles.card}
+    >
       <Card elevated={false}>
         <Pressable
           onPress={() => onOpen(item.id)}

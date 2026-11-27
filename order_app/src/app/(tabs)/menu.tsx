@@ -1,6 +1,6 @@
 import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   StyleSheet,
@@ -13,6 +13,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Brand, Button, Icon, SectionLabel } from '@/components/ui';
 import { Radii, Spacing } from '@/constants/theme';
 import { MenuItemCard } from '@/features/menu/MenuItemCard';
+import {
+  TourHint,
+  useFirstGuided,
+  useTourProgress,
+  useTourRunner,
+  useTourStep,
+  useTourStore,
+} from '@/features/tour';
 import { useTheme } from '@/hooks/use-theme';
 import { useEnsureCodebook } from '@/store/codebook';
 import { useMenuItems, useMenuStore } from '@/store/menu';
@@ -34,6 +42,18 @@ export default function MenuScreen() {
   // Guide lines for swipe-to-peek; silent if it fails.
   useEnsureCodebook();
 
+  // First-run walkthrough. Waits for a painted list so no hint points at a
+  // spinner, and highlights whichever item the codebook actually gave a note
+  // for — if it gave none, `guidedId` is undefined and no card is ringed.
+  const itemIds = useMemo(() => allItems.map((m) => m.id), [allItems]);
+  const guidedId = useFirstGuided(itemIds);
+  useTourRunner('menu', allItems.length > 0);
+  const step = useTourStep('menu');
+  const { index, total } = useTourProgress('menu');
+  const signal = useTourStore((s) => s.signal);
+  const advance = useTourStore((s) => s.advance);
+  const stopTour = useTourStore((s) => s.stop);
+
   // Fetch once on mount; abort if we leave before it resolves.
   useEffect(() => {
     const controller = new AbortController();
@@ -47,8 +67,12 @@ export default function MenuScreen() {
     ? allItems.filter((m) => m.name.toLowerCase().includes(normalized))
     : allItems;
 
-  const openItem = (id: string) =>
+  const openItem = (id: string) => {
+    signal('item-opened');
     router.push({ pathname: '/item/[id]', params: { id } });
+  };
+
+  const peekOpened = () => signal('peek-opened');
 
   // First load with nothing to show yet → full-screen states.
   const firstLoad = allItems.length === 0;
@@ -86,7 +110,12 @@ export default function MenuScreen() {
         data={items}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
-          <MenuItemCard item={item} onOpen={openItem} />
+          <MenuItemCard
+            item={item}
+            onOpen={openItem}
+            onPeekOpen={peekOpened}
+            highlighted={step?.id === 'peek-card' && item.id === guidedId}
+          />
         )}
         refreshing={status === 'loading'}
         onRefresh={() => load()}
@@ -149,6 +178,17 @@ export default function MenuScreen() {
           ) : null
         }
       />
+
+      {step ? (
+        <TourHint
+          step={step}
+          index={index}
+          total={total}
+          onAdvance={step.gate === 'hard' ? undefined : advance}
+          onDismiss={stopTour}
+          topInset={insets.top + Spacing.two}
+        />
+      ) : null}
     </View>
   );
 }
