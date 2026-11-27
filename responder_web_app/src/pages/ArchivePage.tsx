@@ -16,6 +16,7 @@ const EVENT_LABELS: Record<string, string> = {
   ON_SCENE: 'Reported on scene',
   RESOLVED: 'Reported resolved',
   REASSIGNED: 'Reassigned to another unit',
+  WITHDRAWN: 'Stood down by command center',
 }
 
 function describeEntry(entry: ArchiveLogEntry): string {

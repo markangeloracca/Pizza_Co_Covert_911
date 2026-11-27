@@ -22,6 +22,7 @@ produces:
   - "[[topic-dispatches-status-changed]]"
 consumes:
   - "[[topic-dispatches-assigned]]"
+  - "[[topic-dispatches-withdrawn]]"
 emits:
   - "[[socket-dispatch-assigned (Responder Service)]]"
   - "[[socket-dispatch-updated]]"
@@ -40,7 +41,7 @@ Responder backend (port 8086). Records duty status and GPS, keeps each responder
 - **Security:** Requires ROLE_RESPONDER (checked at the gateway); identity arrives as X-User-* headers -> Authenticated by [[Keycloak IAM]]
 - **Kafka Pub/Sub:**
   - Produces: [[topic-responders-presence-updated]], [[topic-dispatches-status-changed]]
-  - Consumes: [[topic-dispatches-assigned]]
+  - Consumes: [[topic-dispatches-assigned]], [[topic-dispatches-withdrawn]]
 - **Websockets:** Emits [[socket-dispatch-assigned (Responder Service)]], [[socket-dispatch-updated]], [[socket-dispatch-revoked]]
 
 **Data & Dependencies:**
@@ -57,7 +58,7 @@ Responder backend (port 8086). Records duty status and GPS, keeps each responder
 - **exception:** [[ArchiveAccessDeniedException]], [[DispatchTransitionException]], [[EventRelayException (Responder Service)]]
 - **exception-handler:** [[ResponderExceptionHandler]]
 - **interface:** [[DispatchStatusEventPublisher]], [[ResponderArchiveOperations]], [[ResponderDispatchNotifier]], [[ResponderDispatchOperations]], [[ResponderPresenceEventPublisher]]
-- **kafka-consumer:** [[DispatchAssignedConsumer]]
+- **kafka-consumer:** [[DispatchAssignedConsumer]], [[DispatchWithdrawnConsumer]]
 - **kafka-producer:** [[ResponderKafkaProducer]]
 - **model:** [[ArchiveModels]], [[ResponderModels]]
 - **repository:** [[ResponderActivityLogRepository]], [[ResponderDispatchRepository]]

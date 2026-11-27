@@ -18,7 +18,7 @@ cd web_e2e
 npm install                    # first time only
 npx playwright install chromium
 
-npm test                       # everything (~3 minutes)
+npm test                       # everything (~5 minutes)
 npm run test:smoke             # the @smoke subset
 npm run test:cc                # command center only
 npm run test:responder         # responder portal only
@@ -58,20 +58,22 @@ Reports: `reports/html/` (HTML), `reports/junit.xml` (CI). For any failure,
 | `order-to-resolution` | **The critical path.** Customer order → adapter decodes it (medical, P3) → dashboard shows it live, dispatched to the nearest unit → responder alerted with the decoded situation → accept, en route, on scene, resolve, with the dashboard state, the unit's state and the customer's neutral order status (`PREPARING_IN_KITCHEN` → `IN_THE_OVEN` → `OUT_FOR_DELIVERY` → `DELIVERED`) checked at every step |
 | `decline-and-reassign` | Near unit declines with a reason → command center re-matches to the next nearest at once → dashboard shows the new assignment and the decline |
 | `dispatcher-actions` | Nobody on duty → incident waits (Awaiting Unit) → dispatcher escalates it to P1 with a note → a unit coming on duty is matched straight away · dispatcher manually reassigns a dispatch: new unit alerted, old unit told it was reassigned |
-| `cancellation` | Safe-PIN cancel closes the incident and frees the unit · any other PIN raises a duress escalation (P1, duress flag, top of the queue) while the responder keeps the call |
+| `cancellation` | Safe-PIN cancel closes the incident, frees the unit and stands it down on its device · any other PIN raises a duress escalation (P1, duress flag, top of the queue) while the responder keeps the call |
 | `mid-call-transfer` | **GitHub #46.** A responder en route requests a transfer → the incident goes to the next unit → the command center marks the unit UNAVAILABLE with the reason (API and fleet drawer) → its heartbeats do not clear it → the dispatcher cannot assign it → a new nearby incident is not offered to it → "Issue resolved — I'm ready" makes it AVAILABLE again |
-| `stale-presence` | **GitHub #42.** A responder's app closes without going off duty → within the presence timeout the command center takes it OFF_DUTY (API and fleet drawer) → a unit still sending heartbeats is untouched → an order where the silent unit was goes to the live unit. Takes about two minutes because it waits out the timeout (`E2E_PRESENCE_TIMEOUT_SECONDS`, default 90, must match the service's `RESPONDER_PRESENCE_TIMEOUT`) |
+| `stale-presence` | **GitHub #42.** A responder's app closes without going off duty → within the presence timeout the command center takes it OFF_DUTY (API and fleet drawer) → a unit still sending heartbeats is untouched → an order where the silent unit was goes to the live unit · a unit that goes silent holding a call has the call withdrawn from its inbox. Each test takes about two minutes because it waits out the timeout (`E2E_PRESENCE_TIMEOUT_SECONDS`, default 90, must match the service's `RESPONDER_PRESENCE_TIMEOUT`) |
 
-## Known bug the suite documents
+## Dashboard and device stay in step
 
-`cancellation › the responder is told their unit was stood down after a
-safe-PIN cancel` is marked `test.fail()`. When a caller cancels with the
-genuine safe PIN, the command center closes the incident and marks the unit
-AVAILABLE, but publishes nothing, so the responder's portal still shows the
-call as active. The responder keeps working a cancelled call while the command
-center can already dispatch them another one. The report shows this test as an
-expected failure. Once the bug is fixed it will report "unexpected pass":
-delete the `test.fail()` line then.
+A unit's state on the dashboard must match its own app. The suite checks this
+wherever the command center takes a call away from a unit:
+
+- **Reassignment** (`dispatcher-actions`): the old unit is AVAILABLE again on
+  the dashboard, and its app shows the call as reassigned.
+- **Safe-PIN cancel** (`cancellation`): the command center publishes
+  `dispatches.withdrawn`, so the portal shows "stood you down", drops the call,
+  and the dispatch is `WITHDRAWN`.
+- **Silent unit holding a call** (`stale-presence`): after the presence
+  timeout the unit is OFF_DUTY and the call is `WITHDRAWN` in its own inbox.
 
 ## How the tests stay independent
 

@@ -65,19 +65,21 @@ test.describe("Order cancellation", () => {
     openCc,
     openPortal,
   }) => {
-    // KNOWN BUG. On a verified cancel, command_center_service closes the
-    // incident and marks the unit AVAILABLE (handleVerifiedCancellation), but
-    // publishes nothing, so responder_service and the portal never hear of it.
-    // The responder keeps working a cancelled call while the command center
-    // can already dispatch them another one. Remove test.fail() once fixed.
-    test.fail(true, "Command center does not notify responder_service when a call is cancelled with the safe PIN")
-
+    // The command center publishes dispatches.withdrawn on a verified cancel, so
+    // responder_service closes the call as WITHDRAWN and the portal drops it.
     const { portal, orderId, incidentId: id } = await dispatchAnOrder({ backend, openCc, openPortal })
     await backend.cancelOrder(customer, orderId, customer.safePin)
     await backend.waitForIncidentState(id, "RESOLVED")
 
-    await expect(portal.activeDispatches.locator(`[data-incident-id="${id}"]`)).toHaveCount(0, { timeout: 20_000 })
+    await expect(portal.page.getByRole("alert").filter({ hasText: "stood you down" })).toBeVisible({ timeout: 20_000 })
+    await expect(portal.activeDispatches.locator(`[data-incident-id="${id}"]`)).toHaveCount(0)
     await expect(portal.dutyPanel.getByRole("button", { name: "Go off duty" })).toBeEnabled()
+    await expect
+      .poll(async () => (await backend.responderDispatches(responder)).find((d) => d.incidentId === id)?.status)
+      .toBe("WITHDRAWN")
+    // Both views agree: free on the dashboard, nothing active on the device.
+    const unit = (await backend.responderUnits()).find((u) => u.responderId === responder.username)
+    expect(unit?.state).toBe("AVAILABLE")
   })
 
   test("cancelling with any other PIN raises a duress escalation instead", async ({ backend, openCc, openPortal }) => {

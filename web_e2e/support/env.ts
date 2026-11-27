@@ -57,12 +57,12 @@ export const responders = {
   alpha: {
     username: read("E2E_RESPONDER_A_USER", "responder3"),
     password: read("E2E_RESPONDER_A_PASSWORD", "Responder3!2026"),
-    fullName: "Noah Brooks",
+    fullName: read("E2E_RESPONDER_A_NAME", "Noah Brooks"),
   },
   bravo: {
     username: read("E2E_RESPONDER_B_USER", "responder4"),
     password: read("E2E_RESPONDER_B_PASSWORD", "Responder4!2026"),
-    fullName: "Maya Lin",
+    fullName: read("E2E_RESPONDER_B_NAME", "Maya Lin"),
   },
 }
 

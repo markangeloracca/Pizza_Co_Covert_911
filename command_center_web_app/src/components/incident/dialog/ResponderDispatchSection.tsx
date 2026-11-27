@@ -101,10 +101,18 @@ export function ResponderDispatchSection({
         {respondersWithDistance.map(({ unit, distanceKm }) => {
           const isAssignedHere =
             incident.assignedResponderId === unit.responderId
+          // A unit holding a different incident is on another call.
+          const onAnotherCall =
+            !isAssignedHere &&
+            (unit.state === "RESERVED" || unit.state === "BUSY") &&
+            !!unit.assignedIncidentId &&
+            unit.assignedIncidentId !== incident.incidentId
           // The command center refuses these (HTTP 409), so do not offer them (#42, #46).
           const notAssignable =
             !isAssignedHere &&
-            (unit.state === "UNAVAILABLE" || unit.state === "OFF_DUTY")
+            (unit.state === "UNAVAILABLE" ||
+              unit.state === "OFF_DUTY" ||
+              onAnotherCall)
           return (
             <li
               key={unit.responderId}
@@ -139,7 +147,9 @@ export function ResponderDispatchSection({
                     ? `Unavailable: ${unit.unavailableReason ?? "mid-call issue"}`
                     : unit.state === "OFF_DUTY"
                       ? "Off duty"
-                      : undefined
+                      : onAnotherCall
+                        ? `On another call (${unit.assignedIncidentId})`
+                        : undefined
                 }
                 onClick={() =>
                   void onManualAssign(incident.incidentId, unit.responderId)
@@ -159,7 +169,9 @@ export function ResponderDispatchSection({
                     ? "Unavailable"
                     : unit.state === "OFF_DUTY"
                       ? "Off Duty"
-                      : "Assign Unit"}
+                      : onAnotherCall
+                        ? "On Call"
+                        : "Assign Unit"}
               </button>
             </li>
           )

@@ -68,4 +68,47 @@ test.describe("Responder that disappears without going off duty (#42)", () => {
       expect(incident.assignedResponderId).toBe(steady.username)
     })
   })
+
+  test("a unit that goes silent while holding a call has the call withdrawn from its own inbox too", async ({
+    backend,
+    openCc,
+    openPortal,
+  }) => {
+    const timeoutMs = env.presenceTimeoutSeconds * 1000
+    test.setTimeout(timeoutMs + 120_000)
+
+    const others = await backend.otherAvailableUnits([silent.username, steady.username])
+    test.skip(others.length > 0, `Other units on duty (${others.map((o) => o.responderId).join(", ")}) could take the order.`)
+
+    const cc = await openCc()
+    const silentPortal = await openPortal()
+    await silentPortal.signInAndWait(silent)
+    await silentPortal.useDemoLocation(places.chinook.demo)
+    await silentPortal.goOnDuty()
+    await backend.waitForResponderState(silent.username, "AVAILABLE")
+
+    const orderId = await backend.placeOrder(customer, places.chinook)
+    const { incidentId: id } = await backend.waitForIncident(customer, orderId)
+    await silentPortal.expectDispatch(id, "DISPATCHED")
+
+    await test.step("the app closes without signing off while the offer is open", async () => {
+      await silentPortal.page.context().close()
+    })
+
+    await test.step("after the presence timeout the unit is off duty and the call is withdrawn from it", async () => {
+      await backend.waitForResponderState(silent.username, "OFF_DUTY", timeoutMs + 30_000)
+      await expect
+        .poll(async () => (await backend.responderDispatches(silent)).find((d) => d.incidentId === id)?.status)
+        .toBe("WITHDRAWN")
+      const incident = (await backend.incidents()).find((i) => i.incidentId === id)!
+      expect(incident.assignedResponderId).toBeNull()
+      await cc.expectRowState(id, "NEEDS_REVIEW")
+    })
+
+    await test.step("signing back in shows no active call", async () => {
+      const back = await openPortal()
+      await back.signInAndWait(silent)
+      await expect(back.activeDispatches.locator(`[data-incident-id="${id}"]`)).toHaveCount(0)
+    })
+  })
 })

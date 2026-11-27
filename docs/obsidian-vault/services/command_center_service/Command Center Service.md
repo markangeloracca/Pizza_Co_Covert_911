@@ -17,6 +17,7 @@ routes:
 produces:
   - "[[topic-incidents-decoded-dlq]]"
   - "[[topic-dispatches-assigned]]"
+  - "[[topic-dispatches-withdrawn]]"
 consumes:
   - "[[topic-callers-location-updated]]"
   - "[[topic-dispatches-status-changed]]"
@@ -42,7 +43,7 @@ Dispatch brain (port 8084). Turns decoded incidents into tracked incidents, matc
 - **Routes:** GET /api/v1/dispatch/incidents; GET /api/v1/dispatch/incidents/{incidentId}; POST /api/v1/dispatch/incidents/{incidentId}/assign; PATCH /api/v1/dispatch/incidents/{incidentId}/triage; POST /api/v1/dispatch/incidents/simulate; POST /api/v1/dispatch/responders/presence; GET /api/v1/dispatch/responders; GET /api/v1/dispatch/assignments; GET /socket.io; POST /socket.io -> Routed via [[Spring API Gateway]]
 - **Security:** Open at the gateway: no role rule yet (see Known gaps in CLAUDE.md) -> Authenticated by [[Keycloak IAM]]
 - **Kafka Pub/Sub:**
-  - Produces: [[topic-incidents-decoded-dlq]], [[topic-dispatches-assigned]]
+  - Produces: [[topic-incidents-decoded-dlq]], [[topic-dispatches-assigned]], [[topic-dispatches-withdrawn]]
   - Consumes: [[topic-callers-location-updated]], [[topic-dispatches-status-changed]], [[topic-incidents-decoded]], [[topic-responders-presence-updated]]
 - **Websockets:** Emits [[socket-incident-created]], [[socket-incident-updated]], [[socket-incident-location-updated]], [[socket-responder-updated]], [[socket-dispatch-assigned (Command Center Service)]], [[socket-dispatch-status-changed]]
 

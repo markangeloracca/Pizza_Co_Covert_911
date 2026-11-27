@@ -450,17 +450,32 @@ export function CommandCenterDashboard() {
         )
       }
 
+      // The unit that held the incident is released, as the command center does.
+      const previousResponderId = targetIncident?.assignedResponderId ?? null
       setResponders((prev) =>
-        prev.map((r) =>
-          r.responderId === responderId
-            ? {
-                ...r,
-                state: "RESERVED",
-                assignedIncidentId: incidentId,
-                updatedAt: nowIso,
-              }
-            : r
-        )
+        prev.map((r) => {
+          if (r.responderId === responderId) {
+            return {
+              ...r,
+              state: "RESERVED",
+              assignedIncidentId: incidentId,
+              updatedAt: nowIso,
+            }
+          }
+          if (
+            r.responderId === previousResponderId &&
+            r.assignedIncidentId === incidentId &&
+            (r.state === "RESERVED" || r.state === "BUSY")
+          ) {
+            return {
+              ...r,
+              state: "AVAILABLE",
+              assignedIncidentId: null,
+              updatedAt: nowIso,
+            }
+          }
+          return r
+        })
       )
 
       const distKm =

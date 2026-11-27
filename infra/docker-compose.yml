@@ -70,6 +70,7 @@ services:
         create callers.location-updated --config cleanup.policy=compact
         create dispatches.assigned
         create dispatches.status-changed
+        create dispatches.withdrawn
         echo "Topics:"
         $$BIN/kafka-topics.sh --bootstrap-server $$BS --list
 

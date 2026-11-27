@@ -45,13 +45,13 @@ Three projects:
   - `dispatcher-actions`: an incident waits for a unit, is re-triaged, and is dispatched when a unit comes on duty; manual reassignment.
   - `cancellation`: the safe PIN closes; any other PIN escalates to duress.
   - `mid-call-transfer` (GitHub #46): a transfer request makes the unit `UNAVAILABLE` with its reason, heartbeats do not clear it, it is neither matched nor assignable, and it recovers when the responder reports ready.
-  - `stale-presence` (GitHub #42): a responder whose app closes without signing off is taken off duty after the presence timeout and never dispatched.
+  - `stale-presence` (GitHub #42): a responder whose app closes without signing off is taken off duty after the presence timeout and never dispatched; if it was holding a call, the call is withdrawn from its own inbox too.
 
-Run: `cd web_e2e && npm test` (about 3 minutes), `npm run test:smoke`, `npm run report`.
+Run: `cd web_e2e && npm test` (about 5 minutes), `npm run test:smoke`, `npm run report`.
 
-### Known bug pinned by the suite
+### Dashboard and device stay in step
 
-`cancellation › the responder is told their unit was stood down after a safe-PIN cancel` is marked `test.fail()`. On a verified cancel, [[CommandCenterService]] closes the incident and frees the unit but publishes nothing to [[Responder Service]], so the portal still shows the call. The test will report "unexpected pass" once that is fixed.
+Several journeys check that a unit's state on the dashboard matches its own app: a reassigned unit is `AVAILABLE` again, a safe-PIN cancel stands the unit down on its device (`cancellation`, via [[topic-dispatches-withdrawn]]), and a unit that goes silent holding a call has it withdrawn (`stale-presence`).
 
 ## Keeping tests independent
 

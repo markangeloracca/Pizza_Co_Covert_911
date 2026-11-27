@@ -7,6 +7,7 @@ import com.pizzaco.responder.model.ResponderModels.DispatchDecisionRequest;
 import com.pizzaco.responder.model.ResponderModels.DispatchStatusChangedEvent;
 import com.pizzaco.responder.model.ResponderModels.DispatchStatusUpdateRequest;
 import com.pizzaco.responder.model.ResponderModels.ResponderDispatchView;
+import com.pizzaco.responder.model.ResponderModels.DispatchWithdrawnEvent;
 import com.pizzaco.responder.model.ResponderModels.ResponderPresenceEvent;
 import com.pizzaco.responder.model.ResponderModels.ResponderPresenceRequest;
 
@@ -25,6 +26,9 @@ public interface ResponderDispatchOperations {
     void recordLogout(String responderId, String responderName, String responderCallsign);
 
     void recordAssignedDispatch(DispatchAssignedEvent assignedEvent);
+
+    /** Closes the responder's dispatch as WITHDRAWN if it is still open, and tells their devices. */
+    void recordWithdrawnDispatch(DispatchWithdrawnEvent withdrawnEvent);
 
     /** The responder's dispatches: active ones first, then newest. */
     List<ResponderDispatchView> getDispatchesForResponder(String responderId);

@@ -109,6 +109,21 @@ public final class KafkaEvents {
         LocationPoint location,
         SubjectInfo subject
     ) {}
+    /**
+     * The command center took an incident away from a unit without handing it to another unit in
+     * the same step: the caller cancelled with the safe PIN, or the unit went off duty or silent.
+     * A reassignment needs no withdrawal: responder_service sees the new dispatches.assigned.
+     * {@code reason} is CALLER_CANCELLED, RESPONDER_OFF_DUTY or RELEASED.
+     */
+    public record DispatchWithdrawnEvent(
+        String eventId,
+        String eventType,
+        Instant occurredAt,
+        String incidentId,
+        String orderId,
+        String responderId,
+        String reason
+    ) {}
     public record LocationPoint(
         Double lat,
         Double lng,

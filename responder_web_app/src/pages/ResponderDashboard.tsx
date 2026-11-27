@@ -36,7 +36,7 @@ function clearStored(key: string) {
   }
 }
 
-const isActive = (d: Dispatch) => !['RESOLVED', 'DECLINED', 'REASSIGNED'].includes(d.status)
+const isActive = (d: Dispatch) => !['RESOLVED', 'DECLINED', 'REASSIGNED', 'WITHDRAWN'].includes(d.status)
 // Offered (DISPATCHED) doesn't count as accepted — only once the responder has committed.
 const isAccepted = (d: Dispatch) => ['ACCEPTED', 'EN_ROUTE', 'ON_SCENE'].includes(d.status)
 
@@ -101,7 +101,14 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
     [alert, onDuty, location, midCallIssue],
   )
   const onRevoked = useCallback((d: Dispatch) => {
-    setBanner({ kind: 'revoked', text: `Command center reassigned #${d.incidentId.slice(0, 8).toUpperCase()} to another unit.` })
+    const ref = `#${d.incidentId.slice(0, 8).toUpperCase()}`
+    setBanner({
+      kind: 'revoked',
+      text:
+        d.status === 'WITHDRAWN'
+          ? `Command center stood you down from ${ref}. No further action is needed.`
+          : `Command center reassigned ${ref} to another unit.`,
+    })
   }, [])
   const { dispatches, streamState, alertLatencyMs, upsert } = useDispatchFeed({ onNewDispatch, onRevoked })
 

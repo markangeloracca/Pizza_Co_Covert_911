@@ -45,6 +45,7 @@ app:
       callers-location-updated: callers.location-updated
       dispatches-assigned: dispatches.assigned
       dispatches-status-changed: dispatches.status-changed
+      dispatches-withdrawn: dispatches.withdrawn
 command-center:
   responders:
     # A unit whose device sends nothing (heartbeat or status update) for this long is taken off

@@ -25,6 +25,7 @@ import com.pizzaco.responder.model.ResponderModels.DispatchAssignedEvent;
 import com.pizzaco.responder.model.ResponderModels.DispatchDecisionRequest;
 import com.pizzaco.responder.model.ResponderModels.DispatchStatusChangedEvent;
 import com.pizzaco.responder.model.ResponderModels.DispatchStatusUpdateRequest;
+import com.pizzaco.responder.model.ResponderModels.DispatchWithdrawnEvent;
 import com.pizzaco.responder.model.ResponderModels.ResponderDispatchView;
 import com.pizzaco.responder.model.ResponderModels.ResponderPresenceRequest;
 import com.pizzaco.responder.model.ResponderModels.StatusChange;
@@ -172,6 +173,42 @@ class ResponderDispatchServiceTest {
     }
 
     @Test
+    void whenTheCommandCenterWithdrawsACallTheResponderIsStoodDown() {
+        service.recordAssignedDispatch(assignment("inc-1", "responder1", List.of()));
+        service.acceptDispatch("responder1", "inc-1", null);
+
+        service.recordWithdrawnDispatch(withdrawal("inc-1", "responder1", "CALLER_CANCELLED"));
+
+        assertThat(service.getDispatchesForResponder("responder1").get(0).status()).isEqualTo("WITHDRAWN");
+        assertThat(notifier.events).contains("revoked:responder1:inc-1:WITHDRAWN");
+        // A withdrawal is final: the responder can no longer report progress on the call.
+        assertThatThrownBy(() -> update("inc-1", "EN_ROUTE")).isInstanceOf(DispatchTransitionException.class);
+        // The command center already knows, so nothing beyond the earlier accept is sent back to it.
+        verify(publisher, times(1)).publishDispatchStatusChanged(any());
+    }
+
+    @Test
+    void aWithdrawalForACallAlreadyClosedChangesNothing() {
+        service.recordAssignedDispatch(assignment("inc-1", "responder1", List.of()));
+        service.recordAssignedDispatch(assignment("inc-1", "responder2", List.of()));
+
+        service.recordWithdrawnDispatch(withdrawal("inc-1", "responder1", "RESPONDER_OFF_DUTY"));
+
+        assertThat(service.getDispatchesForResponder("responder1").get(0).status()).isEqualTo("REASSIGNED");
+        assertThat(service.getDispatchesForResponder("responder2").get(0).status()).isEqualTo("DISPATCHED");
+        assertThat(notifier.events).doesNotContain("revoked:responder1:inc-1:WITHDRAWN");
+    }
+
+    @Test
+    void aWithdrawalOnlyTouchesTheNamedResponder() {
+        service.recordAssignedDispatch(assignment("inc-1", "responder1", List.of()));
+
+        service.recordWithdrawnDispatch(withdrawal("inc-1", "responder2", "RELEASED"));
+
+        assertThat(service.getDispatchesForResponder("responder1").get(0).status()).isEqualTo("DISPATCHED");
+    }
+
+    @Test
     void activeDispatchesAreListedBeforeFinishedOnes() {
         service.recordAssignedDispatch(assignment("inc-old", "responder1", List.of()));
         service.declineDispatch("responder1", "inc-old", null);
@@ -191,6 +228,11 @@ class ResponderDispatchServiceTest {
 
     private void update(String incidentId, String status) {
         service.updateDispatchStatus("responder1", incidentId, new DispatchStatusUpdateRequest(status, null, null));
+    }
+
+    private static DispatchWithdrawnEvent withdrawal(String incidentId, String responderId, String reason) {
+        return new DispatchWithdrawnEvent("wd-" + Math.random(), "dispatches.withdrawn", Instant.now(), incidentId,
+            "order-" + incidentId, responderId, reason);
     }
 
     private static DispatchAssignedEvent assignment(String incidentId, String responderId, List<String> flags) {

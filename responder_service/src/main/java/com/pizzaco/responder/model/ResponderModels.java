@@ -44,6 +44,20 @@ public final class ResponderModels {
         Map<String, Object> location,
         Map<String, Object> subject
     ) {}
+    /**
+     * From command_center_service: it took {@code incidentId} away from {@code responderId} without
+     * assigning another unit in the same step. {@code reason} is CALLER_CANCELLED,
+     * RESPONDER_OFF_DUTY or RELEASED.
+     */
+    public record DispatchWithdrawnEvent(
+        String eventId,
+        String eventType,
+        java.time.Instant occurredAt,
+        String incidentId,
+        String orderId,
+        String responderId,
+        String reason
+    ) {}
     public record DispatchDecisionRequest(
         String reason,
         Double lat,

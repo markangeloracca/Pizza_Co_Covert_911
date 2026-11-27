@@ -6,6 +6,7 @@ service: "[[Command Center Service]]"
 source: "command_center_service/src/main/java/com/pizzaco/commandcenter/messaging/CommandCenterKafkaProducer.java"
 produces:
   - "[[topic-dispatches-assigned]]"
+  - "[[topic-dispatches-withdrawn]]"
 implements:
   - "[[DispatchEventPublisher]]"
 generated: true
@@ -18,7 +19,7 @@ Kafka producer that sends assignments to [[topic-dispatches-assigned]] keyed by 
 - **Routes:** None
 - **Security:** None
 - **Kafka Pub/Sub:**
-  - Produces: [[topic-dispatches-assigned]]
+  - Produces: [[topic-dispatches-assigned]], [[topic-dispatches-withdrawn]]
   - Consumes: None
 - **Websockets:** None
 

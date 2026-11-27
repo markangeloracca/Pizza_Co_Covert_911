@@ -51,6 +51,7 @@ export const STATUS_LABELS: Record<string, string> = {
   RESOLVED: 'Resolved',
   DECLINED: 'Declined',
   REASSIGNED: 'Reassigned to another unit',
+  WITHDRAWN: 'Stood down by command center',
 }
 
 export function humanize(code: string | null | undefined) {

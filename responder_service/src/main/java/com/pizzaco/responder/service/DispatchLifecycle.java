@@ -8,9 +8,11 @@ public enum DispatchLifecycle {
     ON_SCENE,
     RESOLVED,
     DECLINED,
-    REASSIGNED;
+    REASSIGNED,
+    /** The command center took the call away (safe-PIN cancel, or the unit went off duty or silent). */
+    WITHDRAWN;
     public boolean isFinished() {
-        return this == RESOLVED || this == DECLINED || this == REASSIGNED;
+        return this == RESOLVED || this == DECLINED || this == REASSIGNED || this == WITHDRAWN;
     }
     public boolean canMoveTo(DispatchLifecycle next) {
         if (isFinished()) {

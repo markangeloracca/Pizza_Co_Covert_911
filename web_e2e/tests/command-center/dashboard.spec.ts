@@ -21,15 +21,15 @@ test.describe("Dispatcher dashboard", () => {
   })
 
   test("each status filter shows only matching incidents", async ({ cc }) => {
+    // Rows that leave the queue animate out (framer-motion), so they stay in the DOM for a
+    // moment after the filter changes. Poll until the list has settled instead of reading it once.
+    const states = () => cc.rows.evaluateAll((rows) => rows.map((r) => r.getAttribute("data-state")))
+
     await cc.filter("Resolved")
-    for (const state of await cc.rows.evaluateAll((rows) => rows.map((r) => r.getAttribute("data-state")))) {
-      expect(state).toBe("RESOLVED")
-    }
+    await expect.poll(async () => (await states()).filter((s) => s !== "RESOLVED")).toEqual([])
 
     await cc.filter("Active Queue")
-    for (const state of await cc.rows.evaluateAll((rows) => rows.map((r) => r.getAttribute("data-state")))) {
-      expect(state).not.toBe("RESOLVED")
-    }
+    await expect.poll(async () => (await states()).filter((s) => s === "RESOLVED")).toEqual([])
   })
 
   test("search narrows the queue and clearing it restores the list", async ({ cc, backend, page }) => {

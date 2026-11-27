@@ -11,6 +11,7 @@ export type DispatchStatus =
   | "RESOLVED"
   | "DECLINED"
   | "REASSIGNED"
+  | "WITHDRAWN"
 
 export class ResponderPortal {
   constructor(readonly page: Page) {}

@@ -15,6 +15,7 @@ import com.pizzaco.commandcenter.model.KafkaEvents.CallerCoordinates;
 import com.pizzaco.commandcenter.model.KafkaEvents.CallerLocationUpdatedEvent;
 import com.pizzaco.commandcenter.model.KafkaEvents.Coordinates;
 import com.pizzaco.commandcenter.model.KafkaEvents.DispatchAssignedEvent;
+import com.pizzaco.commandcenter.model.KafkaEvents.DispatchWithdrawnEvent;
 import com.pizzaco.commandcenter.model.KafkaEvents.DispatchStatusChangedEvent;
 import com.pizzaco.commandcenter.model.KafkaEvents.EmergencyContact;
 import com.pizzaco.commandcenter.model.KafkaEvents.IncidentDecodedEvent;
@@ -69,6 +70,10 @@ public class CommandCenterService implements
      * The default leaves room for that so a backgrounded responder is not dropped.
      */
     private Duration presenceTimeout = Duration.ofSeconds(90);
+    /** {@code dispatches.withdrawn} reasons. */
+    static final String WITHDRAWN_CALLER_CANCELLED = "CALLER_CANCELLED";
+    static final String WITHDRAWN_OFF_DUTY = "RESPONDER_OFF_DUTY";
+    static final String WITHDRAWN_RELEASED = "RELEASED";
     /**
      * How long a mid-call transfer keeps a unit UNAVAILABLE if the responder never says they are
      * ready (GitHub #46). Matches responder_web_app's own 30-minute mid-call issue window.
@@ -310,7 +315,11 @@ public class CommandCenterService implements
             realtimeBroadcaster.broadcastResponderUpdated(offDutyUnit);
             if (existing != null && existing.assignedIncidentId() != null) {
                 Incident heldIncident = incidentsById.get(existing.assignedIncidentId());
-                if (heldIncident != null && heldIncident.state().isOpen()) {
+                // Only an incident this unit still holds; one reassigned to another unit is left alone.
+                if (heldIncident != null && heldIncident.state().isOpen()
+                    && responderId.equals(heldIncident.assignedResponderId())) {
+                    publishDispatchWithdrawn(heldIncident.incidentId(), heldIncident.sourceOrderId(),
+                        responderId, WITHDRAWN_OFF_DUTY);
                     Set<String> updatedDeclined = new LinkedHashSet<>(heldIncident.declinedResponderIds());
                     updatedDeclined.add(responderId);
                     Incident flagged = copyIncidentWithState(
@@ -390,6 +399,16 @@ public class CommandCenterService implements
         if (event.responderId() != null) {
             // A status update comes from the responder's device, so it proves the device is alive.
             markSeen(event.responderId(), now);
+        }
+        if (event.responderId() != null
+            && incident.assignedResponderId() != null
+            && !event.responderId().equals(incident.assignedResponderId())) {
+            // A late update from a unit the incident was taken away from (a dispatcher reassigned
+            // it, or it was re-matched). Applying it would hand the incident back to that unit and
+            // mark it BUSY on a call its device already shows as reassigned.
+            log.info("Ignoring stale dispatch status incidentId={} status={} from responderId={}; assigned to {}",
+                incident.incidentId(), status, event.responderId(), incident.assignedResponderId());
+            return incident;
         }
         Incident result = switch (status) {
             case "ACCEPTED" -> {
@@ -579,6 +598,13 @@ public class CommandCenterService implements
         if (responder.isStale(Instant.now(), presenceTimeout)) {
             throw new IllegalStateException("Responder " + responderId + " has not been heard from recently and cannot be assigned");
         }
+        if ((responder.state() == ResponderState.RESERVED || responder.state() == ResponderState.BUSY)
+            && responder.assignedIncidentId() != null
+            && !responder.assignedIncidentId().equals(incidentId)) {
+            throw new IllegalStateException("Responder " + responderId + " is already on incident "
+                + responder.assignedIncidentId() + " and cannot be assigned");
+        }
+        String previousResponderId = incident.assignedResponderId();
         Set<String> cleanedDeclined = new LinkedHashSet<>(incident.declinedResponderIds());
         cleanedDeclined.remove(responderId);
         Incident operatorReviewed = copyIncidentWithState(
@@ -589,11 +615,30 @@ public class CommandCenterService implements
             Set.copyOf(cleanedDeclined)
         );
         Incident dispatched = assignResponderToIncident(operatorReviewed, responder);
+        if (previousResponderId != null && !previousResponderId.equals(responderId)) {
+            // responder_service marks the old holder's dispatch REASSIGNED when it sees the new
+            // assignment, so the old unit is free on its device. Free it here too, or the
+            // dashboard keeps showing it RESERVED or BUSY on a call it no longer has.
+            releaseFromIncident(previousResponderId, incidentId);
+            recordAssignmentEvent(dispatched, previousResponderId, "REASSIGNED",
+                "Reassigned by dispatcher to " + responderId, null);
+        }
         if (incidentRepository != null) {
             incidentRepository.save(dispatched);
         }
         realtimeBroadcaster.broadcastIncidentUpdated(dispatched);
         return dispatched;
+    }
+
+    /** Returns a unit to AVAILABLE if it is still holding {@code incidentId}; any other state is left alone. */
+    private void releaseFromIncident(String responderId, String incidentId) {
+        ResponderUnit unit = respondersById.get(responderId);
+        if (unit == null || !incidentId.equals(unit.assignedIncidentId())) {
+            return;
+        }
+        if (unit.state() == ResponderState.RESERVED || unit.state() == ResponderState.BUSY) {
+            updateResponderState(responderId, ResponderState.AVAILABLE, null, null, null);
+        }
     }
     @Override
     public synchronized Incident triageOverride(String incidentId, TriageOverrideRequest request) {
@@ -981,6 +1026,9 @@ public class CommandCenterService implements
     private Incident handleVerifiedCancellation(Incident existing) {
         if (existing.assignedResponderId() != null) {
             updateResponderState(existing.assignedResponderId(), ResponderState.AVAILABLE, null, null, null);
+            // Stand the unit down on its own device too, or it keeps working a cancelled call.
+            publishDispatchWithdrawn(existing.incidentId(), existing.sourceOrderId(),
+                existing.assignedResponderId(), WITHDRAWN_CALLER_CANCELLED);
         }
         Instant now = Instant.now();
         List<String> notes = new ArrayList<>(existing.covertNotesHistory());
@@ -1059,6 +1107,18 @@ public class CommandCenterService implements
 
         publishDispatchAssignment(dispatched, responder.responderId(), distanceKm);
         return dispatched;
+    }
+
+    private void publishDispatchWithdrawn(String incidentId, String orderId, String responderId, String reason) {
+        dispatchEventPublisher.publishDispatchWithdrawn(new DispatchWithdrawnEvent(
+            UUID.randomUUID().toString(),
+            "dispatches.withdrawn",
+            Instant.now(),
+            incidentId,
+            orderId,
+            responderId,
+            reason
+        ));
     }
 
     private void publishDispatchAssignment(Incident incident, String responderId, Double distanceKm) {
@@ -1241,6 +1301,19 @@ public class CommandCenterService implements
         Instant now = Instant.now();
         for (ResponderUnit unit : List.copyOf(respondersById.values())) {
             ResponderState state = unit.state();
+            if (holdsNoIncident(unit)) {
+                // Safety net: a unit must never look committed to a call it no longer has.
+                log.warn("Responder {} was {} on incident {} it no longer holds; releasing it",
+                    unit.responderId(), state, unit.assignedIncidentId());
+                if (unit.assignedIncidentId() != null) {
+                    Incident held = incidentsById.get(unit.assignedIncidentId());
+                    publishDispatchWithdrawn(unit.assignedIncidentId(),
+                        held != null ? held.sourceOrderId() : null, unit.responderId(), WITHDRAWN_RELEASED);
+                }
+                updateResponderState(unit.responderId(), ResponderState.AVAILABLE, null, null, null);
+                dispatchWaitingIncidents();
+                continue;
+            }
             if (state == ResponderState.OFF_DUTY || state == ResponderState.BUSY) {
                 continue;
             }
@@ -1259,6 +1332,19 @@ public class CommandCenterService implements
                 dispatchWaitingIncidents();
             }
         }
+    }
+    /** RESERVED or BUSY on an incident that is closed, gone, or now assigned to another unit. */
+    private boolean holdsNoIncident(ResponderUnit unit) {
+        if (unit.state() != ResponderState.RESERVED && unit.state() != ResponderState.BUSY) {
+            return false;
+        }
+        if (unit.assignedIncidentId() == null) {
+            return true;
+        }
+        Incident held = incidentsById.get(unit.assignedIncidentId());
+        return held == null
+            || !held.state().isOpen()
+            || !unit.responderId().equals(held.assignedResponderId());
     }
     private Incident copyIncidentWithState(
         Incident incident,

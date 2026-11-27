@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import com.pizzaco.responder.messaging.DispatchStatusEventPublisher;
 import com.pizzaco.responder.messaging.ResponderPresenceEventPublisher;
 import com.pizzaco.responder.model.ResponderModels.DispatchAssignedEvent;
+import com.pizzaco.responder.model.ResponderModels.DispatchWithdrawnEvent;
 import com.pizzaco.responder.model.ResponderModels.DispatchDecisionRequest;
 import com.pizzaco.responder.model.ResponderModels.DispatchStatusChangedEvent;
 import com.pizzaco.responder.model.ResponderModels.DispatchStatusUpdateRequest;
@@ -224,6 +225,46 @@ public class ResponderDispatchService implements ResponderDispatchOperations {
             null,
             dispatch.receivedAt
         );
+    }
+    @Override
+    public synchronized void recordWithdrawnDispatch(DispatchWithdrawnEvent withdrawnEvent) {
+        if (withdrawnEvent == null
+            || withdrawnEvent.incidentId() == null
+            || withdrawnEvent.responderId() == null) {
+            return;
+        }
+        ResponderDispatch dispatch = dispatches.get(
+            key(withdrawnEvent.responderId(), withdrawnEvent.incidentId())
+        );
+        if (dispatch == null || dispatch.status.isFinished()) {
+            // Already closed (resolved, declined, or reassigned first), so there is nothing to undo.
+            return;
+        }
+        Instant now = Instant.now();
+        moveTo(dispatch, DispatchLifecycle.WITHDRAWN, now);
+        dispatch.updatedAt = now;
+        saveDispatch(dispatch);
+        notifier.dispatchRevoked(dispatch.view());
+        activityLogger.logDispatchEvent(
+            withdrawnEvent.responderId(),
+            withdrawnEvent.incidentId(),
+            DispatchLifecycle.WITHDRAWN.name(),
+            withdrawalReason(withdrawnEvent.reason()),
+            null,
+            null,
+            now
+        );
+        log.info("Incident {} withdrawn from responder {} ({})",
+            withdrawnEvent.incidentId(), withdrawnEvent.responderId(), withdrawnEvent.reason());
+    }
+    private static String withdrawalReason(String reason) {
+        if ("CALLER_CANCELLED".equals(reason)) {
+            return "Stood down: caller cancelled with the safe PIN";
+        }
+        if ("RESPONDER_OFF_DUTY".equals(reason)) {
+            return "Withdrawn: unit went off duty or stopped responding";
+        }
+        return "Withdrawn by command center";
     }
     @Override
     public List<ResponderDispatchView> getDispatchesForResponder(

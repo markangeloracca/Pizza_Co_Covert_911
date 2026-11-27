@@ -16,7 +16,7 @@ export interface ResponderSession {
 /** Full lifecycle as shown to the responder. TRIAGED/DISPATCHED are set by the command center. */
 export type LifecycleStatus = 'TRIAGED' | 'DISPATCHED' | 'ACCEPTED' | 'EN_ROUTE' | 'ON_SCENE' | 'RESOLVED'
 
-export type DispatchStatus = Exclude<LifecycleStatus, 'TRIAGED'> | 'DECLINED' | 'REASSIGNED'
+export type DispatchStatus = Exclude<LifecycleStatus, 'TRIAGED'> | 'DECLINED' | 'REASSIGNED' | 'WITHDRAWN'
 
 /** Statuses a responder can report. */
 export type ResponderAction = 'ACCEPTED' | 'DECLINED' | 'EN_ROUTE' | 'ON_SCENE' | 'RESOLVED'
