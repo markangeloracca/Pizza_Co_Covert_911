@@ -38,6 +38,8 @@ export type ResponderState =
   | "RESERVED"
   | "BUSY"
   | "OFF_DUTY"
+  /** On duty but asked for a mid-call transfer; not dispatchable until it clears. */
+  | "UNAVAILABLE"
 
 export type ArchiveDispositionFilter =
   | "ALL_ARCHIVED"
@@ -122,6 +124,12 @@ export interface ResponderUnit {
   lng: number | null
   assignedIncidentId: string | null
   updatedAt: string
+  /** Last time the unit's device was heard from (presence heartbeat or status update). */
+  lastSeenAt?: string | null
+  /** Why the unit is UNAVAILABLE, as the responder reported it. */
+  unavailableReason?: string | null
+  /** When an UNAVAILABLE unit becomes dispatchable again on its own. */
+  unavailableUntil?: string | null
 }
 
 export interface DispatchAssignment {

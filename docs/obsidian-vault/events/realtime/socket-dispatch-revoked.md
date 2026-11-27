@@ -4,10 +4,10 @@ type: realtime-event
 ecosystem: "[[Realtime Events]]"
 aliases:
   - "dispatch:revoked"
-transport: "SSE"
+transport: "Socket.IO"
 wire_name: "dispatch:revoked"
 emitters:
-  - "[[ResponderNotificationHub]]"
+  - "[[ResponderSocketIoBroadcaster]]"
 listeners:
   - "[[dispatchStream]]"
   - "[[useDispatchFeed]]"
@@ -15,7 +15,7 @@ generated: true
 ---
 
 **Responsibility:**
-Tells a responder's devices that a dispatch was taken away (reassigned or cancelled).
+Tells a responder's devices that a dispatch was taken away (reassigned to another unit).
 
 **Network & Events:**
 - **Routes:** None
@@ -23,7 +23,7 @@ Tells a responder's devices that a dispatch was taken away (reassigned or cancel
 - **Kafka Pub/Sub:**
   - Produces: None
   - Consumes: None
-- **Websockets:** SSE event `dispatch:revoked` on GET /api/v1/responders/stream, emitted by [[ResponderNotificationHub]], received by [[dispatchStream]], [[useDispatchFeed]]
+- **Websockets:** Socket.IO event `dispatch:revoked` on /api/v1/responders/socket.io, emitted by [[ResponderSocketIoBroadcaster]], received by [[dispatchStream]], [[useDispatchFeed]]
 
 **Data & Dependencies:**
 - Uses: None

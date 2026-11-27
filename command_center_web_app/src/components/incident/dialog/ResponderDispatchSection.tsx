@@ -101,9 +101,15 @@ export function ResponderDispatchSection({
         {respondersWithDistance.map(({ unit, distanceKm }) => {
           const isAssignedHere =
             incident.assignedResponderId === unit.responderId
+          // The command center refuses these (HTTP 409), so do not offer them (#42, #46).
+          const notAssignable =
+            !isAssignedHere &&
+            (unit.state === "UNAVAILABLE" || unit.state === "OFF_DUTY")
           return (
             <li
               key={unit.responderId}
+              data-testid="dispatch-unit"
+              data-responder-id={unit.responderId}
               className={`flex items-center justify-between rounded-xl border p-2.5 text-xs ${
                 isAssignedHere
                   ? "border-sky-500/50 bg-sky-500/10"
@@ -127,18 +133,33 @@ export function ResponderDispatchSection({
               </div>
               <button
                 type="button"
-                disabled={submitting || isAssignedHere}
+                disabled={submitting || isAssignedHere || notAssignable}
+                title={
+                  unit.state === "UNAVAILABLE"
+                    ? `Unavailable: ${unit.unavailableReason ?? "mid-call issue"}`
+                    : unit.state === "OFF_DUTY"
+                      ? "Off duty"
+                      : undefined
+                }
                 onClick={() =>
                   void onManualAssign(incident.incidentId, unit.responderId)
                 }
                 className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                   isAssignedHere
                     ? "cursor-default bg-sky-500/20 text-sky-400"
-                    : "bg-primary text-primary-foreground hover:opacity-90"
+                    : notAssignable
+                      ? "cursor-not-allowed bg-muted text-muted-foreground"
+                      : "bg-primary text-primary-foreground hover:opacity-90"
                 }`}
               >
                 <UserCheck className="size-3.5" aria-hidden />
-                {isAssignedHere ? "Assigned" : "Assign Unit"}
+                {isAssignedHere
+                  ? "Assigned"
+                  : unit.state === "UNAVAILABLE"
+                    ? "Unavailable"
+                    : unit.state === "OFF_DUTY"
+                      ? "Off Duty"
+                      : "Assign Unit"}
               </button>
             </li>
           )

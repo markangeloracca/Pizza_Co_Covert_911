@@ -17,6 +17,7 @@ injects:
   - "[[HttpAuthService]]"
   - "[[HttpMenuService]]"
   - "[[HttpOrderService]]"
+  - "[[OrderAppConfig]]"
   - "[[HttpLiveLocationService]]"
   - "[[useLiveOrderLocation]]"
   - "[[CheckoutScreen]]"
@@ -36,5 +37,5 @@ Expo / React Native covert ordering app. Looks like an ordinary pizza app: menu,
 
 **Data & Dependencies:**
 - Uses: None
-- Injects: [[httpClient]], [[HttpAuthService]], [[HttpMenuService]], [[HttpOrderService]], [[HttpLiveLocationService]], [[useLiveOrderLocation]], [[CheckoutScreen]]
+- Injects: [[httpClient]], [[HttpAuthService]], [[HttpMenuService]], [[HttpOrderService]], [[OrderAppConfig]], [[HttpLiveLocationService]], [[useLiveOrderLocation]], [[CheckoutScreen]]
 - Source: `order_app/`

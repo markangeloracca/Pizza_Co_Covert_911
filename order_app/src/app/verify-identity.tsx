@@ -103,7 +103,7 @@ export default function VerifyIdentity() {
             </Text>
           </View>
         ) : (
-          <Button fullWidth onPress={handleVerify}>
+          <Button fullWidth onPress={handleVerify} testID="verify-start">
             <Button.Text>Verify with Stripe</Button.Text>
           </Button>
         )}

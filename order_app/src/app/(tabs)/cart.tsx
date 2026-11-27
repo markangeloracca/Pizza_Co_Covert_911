@@ -75,7 +75,7 @@ export default function CartScreen() {
             {formatCents(subtotal)}
           </Text>
         </View>
-        <Button fullWidth onPress={() => router.push('/checkout')}>
+        <Button fullWidth onPress={() => router.push('/checkout')} testID="cart-checkout">
           <Button.Text>Proceed to Checkout</Button.Text>
           <Button.Icon>
             <Icon name="arrow.right" size={17} color="onAccent" weight="bold" />

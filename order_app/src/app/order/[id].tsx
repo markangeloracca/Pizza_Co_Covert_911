@@ -277,6 +277,7 @@ export default function OrderDetail() {
             ) : null}
             <TextField
               label="Update notes for the kitchen"
+              testID="order-modify-notes"
               value={instructions}
               onChangeText={setInstructions}
               placeholder="Add a note…"
@@ -293,6 +294,7 @@ export default function OrderDetail() {
               loading={modifying}
               disabled={!canSubmitModify}
               onPress={handleModify}
+              testID="order-modify-submit"
             >
               <Button.Text>Update order</Button.Text>
             </Button>
@@ -310,6 +312,7 @@ export default function OrderDetail() {
             </Text>
             <TextField
               label="Account PIN"
+              testID="order-cancel-pin"
               value={pin}
               onChangeText={setPin}
               placeholder="••••"
@@ -328,6 +331,7 @@ export default function OrderDetail() {
               loading={cancelling}
               disabled={!canSubmitCancel}
               onPress={handleCancel}
+              testID="order-cancel-submit"
             >
               <Button.Text>Cancel order</Button.Text>
             </Button>

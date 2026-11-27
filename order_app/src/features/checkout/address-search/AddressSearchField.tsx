@@ -26,6 +26,8 @@ interface AddressSearchFieldProps {
   onSearchingChange?: (searching: boolean) => void;
   provider?: AddressSearchProvider;
   area?: AddressSearchArea;
+  /** Stable automation handle for the input (E2E tests). */
+  testID?: string;
 }
 
 export function AddressSearchField({
@@ -37,6 +39,7 @@ export function AddressSearchField({
   onSearchingChange,
   provider = addressSearchProvider,
   area = DELIVERY_AREA,
+  testID,
 }: AddressSearchFieldProps) {
   const theme = useTheme();
   // The last text the customer typed here. The list is open only while `value`
@@ -83,6 +86,7 @@ export function AddressSearchField({
         autoCapitalize="words"
         autoCorrect={false}
         returnKeyType="search"
+        testID={testID}
       />
 
       {open && suggestions.length > 0 ? (

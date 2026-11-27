@@ -12,7 +12,7 @@ generated: true
 ---
 
 **Responsibility:**
-Main responder page: duty panel, dispatch cards, history, alerts and status reporting.
+Main responder page: duty panel, dispatch cards, history, alerts and status reporting, including the mid-call transfer request and the "Issue resolved — I'm ready" action that clears it.
 
 **Network & Events:**
 - **Routes:** None

@@ -10,7 +10,7 @@ generated: true
 ---
 
 **Responsibility:**
-Hook that reports duty status and GPS to the backend.
+Hook that reports duty status and GPS to the backend: on change, on movement, and as a 15 s heartbeat while on duty. The command center treats a unit whose heartbeats stop as off duty.
 
 **Network & Events:**
 - **Routes:** None

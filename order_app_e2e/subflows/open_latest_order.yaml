@@ -1,0 +1,21 @@
+# Account → Order history → newest order's detail. Starts on any tab screen.
+appId: ${APP_ID}
+---
+- tapOn:
+    text: "Account"
+    index: 0
+- tapOn:
+    id: "account-order-history"
+- extendedWaitUntil:
+    visible:
+      id: "order-row-.*"
+    timeout: 20000
+- runFlow: assert_covert.yaml
+# History is newest first.
+- tapOn:
+    id: "order-row-.*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Order #[0-9A-F]{8}"
+    timeout: 20000
+- takeScreenshot: checkpoint-order-detail

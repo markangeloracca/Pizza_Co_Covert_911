@@ -8,7 +8,7 @@ generated: true
 ---
 
 **Responsibility:**
-Records for Incident, ResponderUnit, DispatchAssignment, location breadcrumbs, and the manual-assign, triage-override and simulate requests.
+Records for Incident, ResponderUnit (with lastSeenAt, unavailableReason and unavailableUntil), DispatchAssignment, location breadcrumbs, and the manual-assign, triage-override and simulate requests.
 
 **Network & Events:**
 - **Routes:** None

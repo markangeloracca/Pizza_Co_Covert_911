@@ -1,0 +1,48 @@
+# Cart → Checkout → Place order → Confirmation. Needs a non-empty cart.
+#
+# The delivery point comes from the simulator's location, which
+# scripts/run.sh pins with `simctl location`, so the flow needs no typed
+# address and no third-party address search.
+appId: ${APP_ID}
+---
+- tapOn:
+    text: "Cart"
+    index: 0
+- tapOn:
+    id: "cart-checkout"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-address"
+    timeout: 15000
+
+- tapOn: "Use my current location"
+# The pin's reverse-geocoded address fills the field, which enables the button.
+- extendedWaitUntil:
+    visible:
+      id: "checkout-place-order"
+      enabled: true
+    timeout: 30000
+
+- takeScreenshot: checkpoint-checkout-ready
+- tapOn:
+    id: "checkout-notes"
+- inputText: "E2E test order"
+- tapOn: "Delivery details"
+
+- scrollUntilVisible:
+    element:
+      id: "checkout-place-order"
+- tapOn:
+    id: "checkout-place-order"
+
+- extendedWaitUntil:
+    visible:
+      id: "confirmation-title"
+    timeout: 30000
+- assertNotVisible:
+    id: "checkout-error"
+- assertVisible:
+    id: "confirmation-order-number"
+    text: "#[0-9A-F]{8}"
+- runFlow: assert_covert.yaml
+- takeScreenshot: checkpoint-order-confirmed

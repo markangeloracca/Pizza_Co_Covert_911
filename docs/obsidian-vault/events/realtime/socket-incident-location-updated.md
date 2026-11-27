@@ -22,7 +22,7 @@ Pushes the caller's latest coordinates and breadcrumb trail for an incident.
 - **Kafka Pub/Sub:**
   - Produces: None
   - Consumes: None
-- **Websockets:** Socket.IO event `incident:location-updated`, emitted by [[SocketIoRealtimeBroadcaster]], received by [[useCommandCenterSocket]]
+- **Websockets:** Socket.IO event `incident:location-updated` on /socket.io, emitted by [[SocketIoRealtimeBroadcaster]], received by [[useCommandCenterSocket]]
 
 **Data & Dependencies:**
 - Uses: None

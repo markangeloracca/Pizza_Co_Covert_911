@@ -200,7 +200,7 @@ export default function Confirmation() {
           />
         </View>
 
-        <Text style={[styles.title, { color: theme.text }]}>
+        <Text testID="confirmation-title" style={[styles.title, { color: theme.text }]}>
           {copy.title}
         </Text>
 
@@ -226,6 +226,7 @@ export default function Confirmation() {
           </Text>
 
           <Text
+            testID="confirmation-order-number"
             style={[
               styles.detailValue,
               { color: theme.text },
@@ -318,6 +319,7 @@ export default function Confirmation() {
       <View style={styles.footer}>
         <Button
           fullWidth
+          testID="confirmation-back-to-menu"
           onPress={() => router.replace('/menu')}
         >
           <Button.Text>Back to Menu</Button.Text>

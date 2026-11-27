@@ -22,7 +22,7 @@ Pushes a newly created incident to the dispatcher dashboard.
 - **Kafka Pub/Sub:**
   - Produces: None
   - Consumes: None
-- **Websockets:** Socket.IO event `incident:created`, emitted by [[SocketIoRealtimeBroadcaster]], received by [[useCommandCenterSocket]]
+- **Websockets:** Socket.IO event `incident:created` on /socket.io, emitted by [[SocketIoRealtimeBroadcaster]], received by [[useCommandCenterSocket]]
 
 **Data & Dependencies:**
 - Uses: None

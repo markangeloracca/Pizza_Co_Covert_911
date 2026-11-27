@@ -9,13 +9,14 @@ injects:
   - "[[DispatchStatusEventPublisher]]"
   - "[[ResponderDispatchNotifier]]"
   - "[[ResponderDispatchRepository]]"
+  - "[[ResponderActivityLogger]]"
 implements:
   - "[[ResponderDispatchOperations]]"
 generated: true
 ---
 
 **Responsibility:**
-Owns each responder's dispatches: records assignments, applies [[DispatchLifecycle]] transitions, publishes presence and status events (an action only counts once Kafka acks), and notifies devices.
+Owns each responder's dispatches: records assignments, applies [[DispatchLifecycle]] transitions, publishes presence and status events (an action only counts once Kafka acks; presence passes the optional `ready` flag through), notifies devices, and logs every action to the activity log.
 
 **Network & Events:**
 - **Routes:** None
@@ -27,6 +28,6 @@ Owns each responder's dispatches: records assignments, applies [[DispatchLifecyc
 
 **Data & Dependencies:**
 - Uses: None
-- Injects: [[ResponderPresenceEventPublisher]], [[DispatchStatusEventPublisher]], [[ResponderDispatchNotifier]], [[ResponderDispatchRepository]]
+- Injects: [[ResponderPresenceEventPublisher]], [[DispatchStatusEventPublisher]], [[ResponderDispatchNotifier]], [[ResponderDispatchRepository]], [[ResponderActivityLogger]]
 - Implements: [[ResponderDispatchOperations]]
 - Source: `responder_service/src/main/java/com/pizzaco/responder/service/ResponderDispatchService.java`

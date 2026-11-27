@@ -1,0 +1,22 @@
+{
+  "name": "web_e2e",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Playwright end-to-end functional tests for command_center_web_app and responder_web_app",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:cc": "playwright test --project=command-center",
+    "test:responder": "playwright test --project=responder",
+    "test:journeys": "playwright test --project=journeys",
+    "test:smoke": "playwright test --grep @smoke",
+    "test:headed": "playwright test --headed",
+    "report": "playwright show-report reports/html",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

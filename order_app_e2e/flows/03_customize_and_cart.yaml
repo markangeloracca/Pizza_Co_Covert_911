@@ -1,0 +1,49 @@
+# Journey: customize a pizza, check pricing and quantity in the cart, remove it.
+#
+# Prices come from the seeded menu (documentation/implementation_plans/pizza_co_menu.md):
+# Cheese Classic $13.99 + Medium $3.00 + Regular crust $0.00 = $16.99.
+appId: ${APP_ID}
+name: 03_customize_and_cart
+tags:
+  - cart
+---
+- runFlow: ../subflows/ensure_signed_in.yaml
+
+# Empty cart on a fresh launch.
+- tapOn:
+    text: "Cart"
+    index: 0
+- assertVisible: "Your cart is empty"
+- tapOn: "Browse Menu"
+
+- runFlow:
+    file: ../subflows/add_pizza.yaml
+    env:
+      PIZZA: CHEESE_CLASSIC
+      SIZE: MEDIUM
+      CRUST: REGULAR
+      ITEM_OPTION: ""
+
+- tapOn:
+    text: "Cart"
+    index: 0
+- assertVisible:
+    id: "cart-line-CHEESE_CLASSIC"
+- assertVisible: "Medium.*Regular.*"
+- assertVisible: "\\$16\\.99"
+- takeScreenshot: checkpoint-cart-line-priced
+
+# Quantity 2 doubles the line.
+- tapOn:
+    id: "qty-increase"
+- assertVisible: "\\$33\\.98"
+- takeScreenshot: checkpoint-quantity-two
+- tapOn:
+    id: "qty-decrease"
+- assertVisible: "\\$16\\.99"
+
+# Removing the only line empties the cart.
+- tapOn:
+    id: "cart-line-CHEESE_CLASSIC-remove"
+- assertVisible: "Your cart is empty"
+- takeScreenshot: checkpoint-cart-emptied

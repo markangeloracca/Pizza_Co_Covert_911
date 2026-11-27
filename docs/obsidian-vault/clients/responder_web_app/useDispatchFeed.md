@@ -5,9 +5,9 @@ ecosystem: "[[Responder Web App]]"
 service: "[[Responder Web App]]"
 source: "responder_web_app/src/hooks/useDispatchFeed.ts"
 listens:
-  - "[[sse-dispatch-assigned]]"
-  - "[[sse-dispatch-updated]]"
-  - "[[sse-dispatch-revoked]]"
+  - "[[socket-dispatch-assigned (Responder Service)]]"
+  - "[[socket-dispatch-updated]]"
+  - "[[socket-dispatch-revoked]]"
 injects:
   - "[[dispatchStream]]"
   - "[[ResponderApiClient]]"
@@ -15,7 +15,7 @@ generated: true
 ---
 
 **Responsibility:**
-Hook that keeps the dispatch list in sync from the stream, refetches on reconnect and raises new and revoked callbacks.
+Hook that keeps the dispatch list in sync from the stream, replaces it on each snapshot and raises new and revoked callbacks.
 
 **Network & Events:**
 - **Routes:** None
@@ -23,7 +23,7 @@ Hook that keeps the dispatch list in sync from the stream, refetches on reconnec
 - **Kafka Pub/Sub:**
   - Produces: None
   - Consumes: None
-- **Websockets:** Listens for [[sse-dispatch-assigned]], [[sse-dispatch-updated]], [[sse-dispatch-revoked]]
+- **Websockets:** Listens for [[socket-dispatch-assigned (Responder Service)]], [[socket-dispatch-updated]], [[socket-dispatch-revoked]]
 
 **Data & Dependencies:**
 - Uses: None

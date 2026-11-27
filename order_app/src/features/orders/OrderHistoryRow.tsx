@@ -27,6 +27,7 @@ function OrderHistoryRowBase({ order, onOpen }: OrderHistoryRowProps) {
   return (
     <Pressable
       onPress={() => onOpen(order.orderId)}
+      testID={`order-row-${order.orderId}`}
       accessibilityRole="button"
       accessibilityLabel={`Order ${order.orderId.slice(0, 8)}, ${statusLabel(order.status)}`}
     >

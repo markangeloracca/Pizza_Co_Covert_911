@@ -33,6 +33,7 @@ import { useThemeMode } from "@/hooks/useThemeMode"
 import {
   dispatchApi,
   haversineDistanceKm,
+  RequestRefusedError,
 } from "@/services/api"
 import {
   getStoredOperatorSession,
@@ -409,10 +410,21 @@ export function CommandCenterDashboard() {
   // Manual responder assignment handler
   const handleManualAssign = useCallback(
     async (incidentId: string, responderId: string) => {
-      const updatedFromApi = await dispatchApi.manualAssignResponder(
-        incidentId,
-        responderId
-      )
+      let updatedFromApi: Incident | null
+      try {
+        updatedFromApi = await dispatchApi.manualAssignResponder(
+          incidentId,
+          responderId
+        )
+      } catch (err) {
+        // Refused by the command center (unit off duty, unavailable or silent): do not fake it.
+        if (err instanceof RequestRefusedError) {
+          toast.error("Unit not assigned", { description: err.message })
+          void fetchTelemetry()
+          return
+        }
+        throw err
+      }
 
       const nowIso = new Date().toISOString()
       const targetIncident = incidents.find((i) => i.incidentId === incidentId)
@@ -489,7 +501,7 @@ export function CommandCenterDashboard() {
         }
       )
     },
-    [incidents, responders, operator.username]
+    [incidents, responders, operator.username, fetchTelemetry]
   )
 
   // Operator triage classification override handler
@@ -1296,7 +1308,11 @@ export function CommandCenterDashboard() {
         {/* Top-Right Telemetry & Operator Console Status Pill */}
         <div className="pointer-events-auto absolute top-4 right-4 z-20 flex flex-wrap items-center gap-2">
           {/* Socket.IO / Backend Status Pill */}
-          <div className="flex items-center gap-2 rounded-2xl border border-border bg-card/90 px-3 py-1.5 text-xs shadow-lg backdrop-blur-xl">
+          <div
+            data-testid="cc-connection"
+            data-socket={socketConnected ? "live" : liveBackend ? "rest" : "offline"}
+            className="flex items-center gap-2 rounded-2xl border border-border bg-card/90 px-3 py-1.5 text-xs shadow-lg backdrop-blur-xl"
+          >
             {socketConnected ? (
               <span className="flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
                 <Wifi className="size-3.5" />
@@ -1324,6 +1340,7 @@ export function CommandCenterDashboard() {
           {/* Operator Session Pill */}
           <button
             type="button"
+            data-testid="cc-operator-pill"
             onClick={() => setAuthModalOpen(true)}
             className="flex items-center gap-2 rounded-2xl border border-border bg-card/90 px-3 py-1.5 text-xs font-medium text-foreground shadow-lg backdrop-blur-xl transition-colors hover:border-primary/40"
           >

@@ -22,7 +22,7 @@ Pushes any incident change (triage, state, situation update, cancellation).
 - **Kafka Pub/Sub:**
   - Produces: None
   - Consumes: None
-- **Websockets:** Socket.IO event `incident:updated`, emitted by [[SocketIoRealtimeBroadcaster]], received by [[useCommandCenterSocket]]
+- **Websockets:** Socket.IO event `incident:updated` on /socket.io, emitted by [[SocketIoRealtimeBroadcaster]], received by [[useCommandCenterSocket]]
 
 **Data & Dependencies:**
 - Uses: None

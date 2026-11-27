@@ -6,6 +6,8 @@ service: "[[Order App]]"
 source: "order_app/src/api/http/httpClient.ts"
 routes:
   - "All order_app API calls"
+injects:
+  - "[[OrderAppConfig]]"
 generated: true
 ---
 
@@ -22,5 +24,5 @@ Shared fetch wrapper: base URL, access token from the auth context, one silent r
 
 **Data & Dependencies:**
 - Uses: None
-- Injects: None
+- Injects: [[OrderAppConfig]]
 - Source: `order_app/src/api/http/httpClient.ts`

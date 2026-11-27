@@ -8,7 +8,7 @@ generated: true
 ---
 
 **Responsibility:**
-Maps not-found and bad-request errors from the dispatch controllers to HTTP responses.
+Maps not-found (404), bad-request (400) and not-allowed-in-this-state (409, e.g. assigning an off-duty, unavailable or silent unit) errors from the dispatch controllers to HTTP responses.
 
 **Network & Events:**
 - **Routes:** None

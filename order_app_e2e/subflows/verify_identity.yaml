@@ -1,0 +1,13 @@
+# Identity verification (a local stand-in today) → Menu.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: "verify-start"
+    timeout: 20000
+- tapOn:
+    id: "verify-start"
+- extendedWaitUntil:
+    visible:
+      id: "menu-search"
+    timeout: 30000

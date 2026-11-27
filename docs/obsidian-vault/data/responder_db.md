@@ -9,11 +9,14 @@ owner: "[[Responder Service]]"
 tables:
   - "responder_dispatches"
   - "dispatch_status_history"
+  - "responder_activity_log"
+  - "responder_incident_archive"
+  - "responder_shift_archive"
 generated: true
 ---
 
 **Responsibility:**
-Database owned by [[Responder Service]]. Tables: `responder_dispatches`, `dispatch_status_history`.
+Database owned by [[Responder Service]]. Tables: `responder_dispatches`, `dispatch_status_history`, `responder_activity_log`, `responder_incident_archive`, `responder_shift_archive`.
 
 **Network & Events:**
 - **Routes:** None

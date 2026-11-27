@@ -140,6 +140,17 @@ start_spring_service() {
   )
 }
 
+# True when a frontend's installed packages are missing or older than its
+# lockfile, e.g. after a pull that added a dependency. npm records the installed
+# tree in node_modules/.package-lock.json, so comparing the two is enough.
+needs_npm_install() {
+  local dir="$1"
+  [[ ! -d "${dir}/node_modules" ]] && return 0
+  [[ ! -f "${dir}/node_modules/.package-lock.json" ]] && return 0
+  [[ "${dir}/package-lock.json" -nt "${dir}/node_modules/.package-lock.json" ]] && return 0
+  return 1
+}
+
 start_vite_app() {
   local name="$1"
   local dir="${ROOT_DIR}/$2"
@@ -152,7 +163,7 @@ start_vite_app() {
     return 0
   fi
 
-  if [[ ! -d "${dir}/node_modules" ]]; then
+  if needs_npm_install "${dir}"; then
     echo "==> Installing npm dependencies for ${name}..."
     (cd "${dir}" && npm install > "${LOG_DIR}/${name}-npm-install.log" 2>&1)
   fi
@@ -177,7 +188,7 @@ start_order_app() {
     return 0
   fi
 
-  if [[ ! -d "${dir}/node_modules" ]]; then
+  if needs_npm_install "${dir}"; then
     echo "==> Installing npm dependencies for ${name}..."
     (cd "${dir}" && npm install > "${LOG_DIR}/${name}-npm-install.log" 2>&1)
   fi

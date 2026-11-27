@@ -30,6 +30,7 @@ export function OptionPeekRow({ option, selected, onToggle }: OptionPeekRowProps
         priceLabel={option.priceCents > 0 ? formatAddCents(option.priceCents) : undefined}
         selected={selected}
         onToggle={onToggle}
+        testID={`option-${option.code}`}
       />
     </PeekRow>
   );

@@ -1,0 +1,16 @@
+# Journey: a signed-in customer closes and reopens the app and is still signed
+# in (refresh token in the keychain, access token re-minted on launch).
+appId: ${APP_ID}
+name: 06_session_persistence
+tags:
+  - auth
+---
+- runFlow: ../subflows/ensure_signed_in.yaml
+- runFlow: ../subflows/launch.yaml
+- extendedWaitUntil:
+    visible:
+      id: "menu-search"
+    timeout: 30000
+- assertNotVisible:
+    id: "welcome-get-started"
+- takeScreenshot: checkpoint-still-signed-in

@@ -1,0 +1,34 @@
+# Cold-start the app with a fresh JS runtime.
+#
+# Expo Go (default): stop Expo Go, then open the Metro URL, so every journey
+# starts with an empty cart and a session restored from the keychain, exactly
+# like a customer reopening the app.
+# Dev/release build: set APP_ID=com.pizzaco.orderapp and APP_URL="" to use
+# launchApp instead.
+appId: ${APP_ID}
+---
+- runFlow:
+    when:
+      true: ${APP_URL}
+    commands:
+      - stopApp
+      - openLink: ${APP_URL}
+- runFlow:
+    when:
+      true: ${!APP_URL}
+    commands:
+      - launchApp:
+          stopApp: true
+
+# Expo Go's one-time developer-menu introduction.
+- runFlow:
+    when:
+      visible: "Continue"
+    commands:
+      - tapOn: "Continue"
+
+# Any of the four entry screens means the bundle loaded and the gate ran.
+- extendedWaitUntil:
+    visible:
+      id: "welcome-get-started|sign-in-submit|verify-start|menu-search"
+    timeout: 90000

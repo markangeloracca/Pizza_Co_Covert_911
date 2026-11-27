@@ -68,6 +68,7 @@ export default function AccountScreen() {
         {ROWS.map((row, i) => (
           <Pressable
             key={row.label}
+            testID={row.route ? 'account-order-history' : undefined}
             accessibilityRole="button"
             onPress={row.route ? () => router.push(row.route!) : undefined}
             style={({ pressed }) => [
@@ -89,7 +90,7 @@ export default function AccountScreen() {
       </Card>
 
       {user ? (
-        <Button variant="secondary" onPress={handleSignOut}>
+        <Button variant="secondary" onPress={handleSignOut} testID="account-sign-out">
           <Button.Text>Sign Out</Button.Text>
         </Button>
       ) : (

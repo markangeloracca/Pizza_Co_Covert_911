@@ -10,7 +10,7 @@ generated: true
 ---
 
 **Responsibility:**
-Incident detail view with decoded indicators, NEEDS_REVIEW diagnostics, manual assign and triage override.
+Incident detail view with decoded indicators, NEEDS_REVIEW diagnostics, manual assign (disabled for off-duty and unavailable units) and triage override.
 
 **Network & Events:**
 - **Routes:** None

@@ -5,29 +5,29 @@ ecosystem: "[[Responder Web App]]"
 service: "[[Responder Web App]]"
 source: "responder_web_app/src/services/dispatchStream.ts"
 routes:
-  - "GET /api/v1/responders/stream"
+  - "/api/v1/responders/socket.io"
 listens:
-  - "[[sse-dispatch-assigned]]"
-  - "[[sse-dispatch-updated]]"
-  - "[[sse-dispatch-revoked]]"
+  - "[[socket-dispatch-assigned (Responder Service)]]"
+  - "[[socket-dispatch-updated]]"
+  - "[[socket-dispatch-revoked]]"
 injects:
   - "[[ResponderAuth]]"
-  - "[[ResponderController]]"
+  - "[[ResponderSocketIoController]]"
 generated: true
 ---
 
 **Responsibility:**
-Opens the authorized SSE stream and parses snapshot and dispatch events.
+Opens the authorized socket.io-client connection (long-polling only, with the bearer token) and reconnects with backoff and a fresh token. Parses the snapshot and dispatch events.
 
 **Network & Events:**
-- **Routes:** GET /api/v1/responders/stream -> Routed via [[Spring API Gateway]]
+- **Routes:** /api/v1/responders/socket.io -> Routed via [[Spring API Gateway]]
 - **Security:** Signs in with Keycloak client responder-app (ROLE_RESPONDER) -> Authenticated by [[Keycloak IAM]]
 - **Kafka Pub/Sub:**
   - Produces: None
   - Consumes: None
-- **Websockets:** Listens for [[sse-dispatch-assigned]], [[sse-dispatch-updated]], [[sse-dispatch-revoked]]
+- **Websockets:** Listens for [[socket-dispatch-assigned (Responder Service)]], [[socket-dispatch-updated]], [[socket-dispatch-revoked]]
 
 **Data & Dependencies:**
 - Uses: None
-- Injects: [[ResponderAuth]], [[ResponderController]]
+- Injects: [[ResponderAuth]], [[ResponderSocketIoController]]
 - Source: `responder_web_app/src/services/dispatchStream.ts`

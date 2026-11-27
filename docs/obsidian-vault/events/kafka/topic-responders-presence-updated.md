@@ -16,7 +16,7 @@ generated: true
 ---
 
 **Responsibility:**
-Kafka topic `responders.presence-updated`, keyed by `responderId`. A responder's latest duty status and GPS position (log-compacted). Payload: [[ResponderModels]].
+Kafka topic `responders.presence-updated`, keyed by `responderId`. A responder's latest duty status and GPS position (log-compacted), sent every 15 s while on duty. An optional `ready` flag clears a mid-call issue; the command center takes a unit that stops sending these off duty. Payload: [[ResponderModels]].
 
 - Producers: [[ResponderKafkaProducer]]
 - Consumers: [[ResponderPresenceConsumer]]

@@ -1,0 +1,21 @@
+# Maestro workspace for order_app end-to-end functional tests.
+#
+# Run through scripts/run.sh, which checks the platform is up, prepares the
+# simulator, and passes the env vars every flow expects. Running
+# `maestro test .` by hand works too, given the same -e values (see README).
+
+flows:
+  - "flows/*"
+
+# Journeys run in a fixed order: later ones assume a working sign-in, and a
+# predictable order keeps the command center's incident list readable.
+executionOrder:
+  continueOnFailure: true
+  flowsOrder:
+    - 01_onboarding_sign_in
+    - 02_menu_browse_search
+    - 03_customize_and_cart
+    - 04_checkout_place_order
+    - 05_order_history_modify_cancel
+    - 06_session_persistence
+    - 07_sign_out

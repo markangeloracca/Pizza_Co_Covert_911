@@ -1,0 +1,17 @@
+# Welcome → Sign in → Verify identity → Menu. Starts on the welcome screen.
+appId: ${APP_ID}
+---
+- tapOn:
+    id: "welcome-get-started"
+- tapOn:
+    id: "sign-in-username"
+- inputText: ${USERNAME}
+- tapOn:
+    id: "sign-in-password"
+- inputText: ${PASSWORD}
+- tapOn:
+    id: "sign-in-submit"
+
+- runFlow: dismiss_save_password.yaml
+
+- runFlow: verify_identity.yaml

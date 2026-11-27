@@ -34,7 +34,7 @@ export default function Welcome() {
           <View style={[styles.dot, { backgroundColor: theme.border }]} />
           <View style={[styles.dot, { backgroundColor: theme.border }]} />
         </View>
-        <Button fullWidth onPress={() => router.push('/sign-in')}>
+        <Button fullWidth onPress={() => router.push('/sign-in')} testID="welcome-get-started">
           <Button.Text>Get Started</Button.Text>
           <Button.Icon>
             <Icon name="arrow.right" size={17} color="onAccent" weight="bold" />

@@ -32,7 +32,7 @@
 		{"id":"e10","fromNode":"cc","fromSide":"bottom","toNode":"t_da","toSide":"top","label":"produce"},
 		{"id":"e11","fromNode":"t_da","fromSide":"left","toNode":"rs","toSide":"right","label":"consume"},
 		{"id":"e12","fromNode":"t_da","fromSide":"top","toNode":"os","toSide":"bottom","label":"consume (covert status)"},
-		{"id":"e13","fromNode":"rs","fromSide":"left","toNode":"rw","toSide":"right","label":"SSE"},
+		{"id":"e13","fromNode":"rs","fromSide":"left","toNode":"rw","toSide":"right","label":"Socket.IO"},
 		{"id":"e14","fromNode":"rw","fromSide":"top","toNode":"rs","toSide":"top","label":"REST: accept / status / presence"},
 		{"id":"e15","fromNode":"rs","fromSide":"bottom","toNode":"t_ds","toSide":"left","label":"produce"},
 		{"id":"e16","fromNode":"t_ds","fromSide":"right","toNode":"cc","toSide":"bottom","label":"consume"},

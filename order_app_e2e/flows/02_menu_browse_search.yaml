@@ -1,0 +1,47 @@
+# Journey: browse the live menu (GET /api/v1/menu) and search it.
+appId: ${APP_ID}
+name: 02_menu_browse_search
+tags:
+  - smoke
+  - menu
+---
+- runFlow: ../subflows/ensure_signed_in.yaml
+- runFlow: ../subflows/assert_covert.yaml
+- takeScreenshot: checkpoint-live-menu
+
+# Every pizza the backend serves is listed.
+- assertVisible:
+    id: "menu-item-CHEESE_CLASSIC"
+- assertVisible:
+    id: "menu-item-PEPPERONI_FEAST"
+- scrollUntilVisible:
+    element:
+      id: "menu-item-SUPREME_SPECIAL"
+- scrollUntilVisible:
+    element:
+      id: "menu-item-VEGGIE_DELIGHT"
+- scrollUntilVisible:
+    element:
+      id: "menu-search"
+    direction: UP
+
+# Search narrows the list.
+- tapOn:
+    id: "menu-search"
+- inputText: "pepp"
+- assertVisible:
+    id: "menu-item-PEPPERONI_FEAST"
+- assertNotVisible:
+    id: "menu-item-CHEESE_CLASSIC"
+- takeScreenshot: checkpoint-search-results
+
+# No match → empty state.
+- eraseText: 10
+- inputText: "zzzz"
+- assertVisible: "No pizzas match.*"
+- takeScreenshot: checkpoint-no-match
+
+# Clearing restores the full list.
+- eraseText: 10
+- assertVisible:
+    id: "menu-item-CHEESE_CLASSIC"

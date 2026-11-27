@@ -10,6 +10,8 @@ interface SelectableRowProps {
   priceLabel?: string;
   selected: boolean;
   onToggle: () => void;
+  /** Stable automation handle (E2E tests). */
+  testID?: string;
 }
 
 /**
@@ -22,12 +24,14 @@ export function SelectableRow({
   priceLabel,
   selected,
   onToggle,
+  testID,
 }: SelectableRowProps) {
   const theme = useTheme();
 
   return (
     <Pressable
       onPress={onToggle}
+      testID={testID}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: selected }}
       accessibilityLabel={label}

@@ -161,6 +161,12 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
     clearStored(MID_CALL_ISSUE_KEY)
   }
 
+  /** The responder says the problem is sorted: tell the command center they can take work again. */
+  function declareReady() {
+    resolveMidCallIssue()
+    if (onDuty) updatePresence(true, location, true).catch(() => undefined)
+  }
+
   function toggleDuty() {
     unlockAlerts()
     const next = !onDuty
@@ -253,7 +259,7 @@ export function ResponderDashboard({ session }: { session: ResponderSession }) {
                 ? { reason: midCallIssue.reason, secondsRemaining: Math.max(0, Math.ceil((midCallIssue.startedAt + MID_CALL_ISSUE_MS - now) / 1000)) }
                 : null
             }
-            onResolveMidCallIssue={resolveMidCallIssue}
+            onResolveMidCallIssue={declareReady}
             onToggle={toggleDuty}
             locationSource={locationSource}
             onLocationSourceChange={changeLocationSource}
