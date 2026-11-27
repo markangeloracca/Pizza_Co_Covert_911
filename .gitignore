@@ -40,3 +40,6 @@ CLAUDE.md
 # plugin data under plugins/) stays local. Install Dataview from Obsidian.
 !docs/obsidian-vault/.obsidian/graph.json
 !docs/obsidian-vault/.obsidian/community-plugins.json
+
+# Unit test coverage output (./coverage-report.sh)
+/reports/

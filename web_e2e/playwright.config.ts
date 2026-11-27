@@ -27,6 +27,7 @@ export default defineConfig({
     ["list"],
     ["html", { outputFolder: "reports/html", open: "never" }],
     ["junit", { outputFile: "reports/junit.xml" }],
+    ["./support/pdf-reporter.ts", { outputFile: "reports/e2e-report.pdf", title: "Pizza Co web apps · end-to-end test report" }],
   ],
   use: {
     ...devices["Desktop Chrome"],

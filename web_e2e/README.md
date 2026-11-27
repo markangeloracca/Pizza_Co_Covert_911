@@ -32,7 +32,7 @@ opens each app in a browser to make sure it actually renders. That catches a
 stale `node_modules` (the app returns 200 but one module fails to build) with a
 clear message instead of thirty timeouts.
 
-Reports: `reports/html/` (HTML), `reports/junit.xml` (CI). For any failure,
+Reports: `reports/html/` (HTML), `reports/e2e-report.pdf` (letter-size PDF: a summary page linking to each project, spec file and failure; set `E2E_PDF=0` to skip it), `reports/junit.xml` (CI). For any failure,
 `reports/artifacts/` keeps the screenshot, video and a Playwright trace
 (`npx playwright show-trace <trace.zip>`).
 
