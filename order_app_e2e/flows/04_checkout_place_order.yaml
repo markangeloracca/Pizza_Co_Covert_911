@@ -1,0 +1,43 @@
+# Journey (the critical path): order a pizza end to end.
+#
+# Menu → customize → cart → checkout with the device location → place order
+# (POST /api/v1/order → orders.placed → adapter → command center) →
+# confirmation showing neutral progress. The order is then cancelled with the
+# genuine safe PIN so the incident it raised is closed.
+appId: ${APP_ID}
+name: 04_checkout_place_order
+tags:
+  - smoke
+  - checkout
+---
+- runFlow: ../subflows/ensure_signed_in.yaml
+- runFlow:
+    file: ../subflows/add_pizza.yaml
+    env:
+      PIZZA: CHEESE_CLASSIC
+      SIZE: PERSONAL
+      CRUST: THIN
+      ITEM_OPTION: ""
+- runFlow: ../subflows/checkout_and_place.yaml
+
+# The status poll reaches the backend and shows ordinary pizza progress.
+- extendedWaitUntil:
+    visible: "Order placed"
+    timeout: 15000
+- assertNotVisible: "Unable to refresh order status.*"
+
+# Back to the menu with an emptied cart.
+- tapOn:
+    id: "confirmation-back-to-menu"
+- extendedWaitUntil:
+    visible:
+      id: "menu-search"
+    timeout: 10000
+- tapOn:
+    text: "Cart"
+    index: 0
+- assertVisible: "Your cart is empty"
+
+# Cleanup: close the incident this order raised.
+- runFlow: ../subflows/open_latest_order.yaml
+- runFlow: ../subflows/cancel_open_order.yaml

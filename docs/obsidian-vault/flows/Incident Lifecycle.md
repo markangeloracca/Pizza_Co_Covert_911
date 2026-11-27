@@ -20,6 +20,7 @@ stateDiagram-v2
     DISPATCHED --> ACCEPTED: responder accepts
     DISPATCHED --> TRIAGED: declined, then re-matched at once
     ACCEPTED --> TRIAGED: declined after accepting
+    EN_ROUTE --> TRIAGED: transfer requested (mid-call issue)
     ACCEPTED --> EN_ROUTE
     ACCEPTED --> ON_SCENE
     EN_ROUTE --> ON_SCENE
@@ -35,6 +36,7 @@ stateDiagram-v2
 - `NEW` exists in the enum but is never stored. Incidents start as `TRIAGED` or `NEEDS_REVIEW`.
 - A `NEEDS_REVIEW` incident with no responder available stays `NEEDS_REVIEW` instead of moving to `AWAITING_RESPONDER`.
 - A new responder presence update re-runs matching for every `AWAITING_RESPONDER`, `TRIAGED` and `NEEDS_REVIEW` incident.
+- Matching only considers units heard from within the presence timeout (90 s), so a unit whose app stopped reporting is never picked, even before the sweep below takes it off duty.
 - A verified cancellation ends in `RESOLVED`, recorded as `CANCELLED` in the assignment log. There is no separate `CANCELLED` state.
 
 ## Responder ([[Command Center Service]]'s view)
@@ -43,14 +45,20 @@ stateDiagram-v2
 stateDiagram-v2
     [*] --> OFF_DUTY
     OFF_DUTY --> AVAILABLE: presence on duty
-    AVAILABLE --> OFF_DUTY: presence off duty
+    AVAILABLE --> OFF_DUTY: presence off duty / silent for 90 s
     AVAILABLE --> RESERVED: offered a dispatch
     RESERVED --> BUSY: accepted
     RESERVED --> AVAILABLE: declined
-    BUSY --> AVAILABLE: resolved / declined / incident cancelled
+    RESERVED --> OFF_DUTY: silent for 90 s (incident re-matched)
+    BUSY --> AVAILABLE: resolved / declined before setting out / incident cancelled
+    BUSY --> UNAVAILABLE: transfer requested while en route or on scene
+    UNAVAILABLE --> AVAILABLE: responder reports ready / 30 min window ends
+    UNAVAILABLE --> OFF_DUTY: presence off duty / silent for 90 s
 ```
 
-A presence update never downgrades a `RESERVED` or `BUSY` responder to `AVAILABLE`, so a GPS ping cannot free someone mid-dispatch.
+- A presence update never downgrades a `RESERVED` or `BUSY` responder to `AVAILABLE`, so a GPS ping cannot free someone mid-dispatch.
+- **`UNAVAILABLE`** (GitHub #46) is a responder who is on duty but stopped by a problem of their own: a "Request Transfer" from the responder app, which is a decline sent while `EN_ROUTE`. The unit keeps the reason they chose (`unavailableReason`) and an expiry (`unavailableUntil`, 30 minutes, `command-center.responders.unavailable-window`). It is never matched, manual assignment is refused with HTTP 409, and the dashboard shows it in the fleet drawer. Routine 15 s heartbeats do not clear it. It clears when the responder taps "Issue resolved — I'm ready" (a presence update with `ready: true`), or when the window ends.
+- **Silent units** (GitHub #42): every presence heartbeat and dispatch status update sets `lastSeenAt`. A sweep every 5 s takes any `AVAILABLE`, `RESERVED` or `UNAVAILABLE` unit not heard from within 90 s (`command-center.responders.presence-timeout`) off duty, exactly as if it had signed off, so a dispatch it was being offered goes to someone else. A silent `BUSY` unit is left alone: it has accepted a call and may just be out of coverage. A unit that comes back is `AVAILABLE` again on its next heartbeat.
 
 ## Dispatch ([[Responder Service]], `DispatchLifecycle.canMoveTo`)
 
@@ -60,6 +68,7 @@ stateDiagram-v2
     DISPATCHED --> ACCEPTED
     DISPATCHED --> DECLINED
     ACCEPTED --> DECLINED
+    EN_ROUTE --> DECLINED: transfer requested
     ACCEPTED --> EN_ROUTE
     ACCEPTED --> ON_SCENE
     ACCEPTED --> RESOLVED
@@ -73,4 +82,6 @@ stateDiagram-v2
     REASSIGNED --> [*]
 ```
 
-Progress only moves forward and never skips acceptance. Any other request returns HTTP 409 ([[DispatchTransitionException]]). Each change goes out on [[topic-dispatches-status-changed]] and to the responder's devices as [[sse-dispatch-updated]] or [[sse-dispatch-revoked]].
+Progress only moves forward and never skips acceptance. Any other request returns HTTP 409 ([[DispatchTransitionException]]). Each change goes out on [[topic-dispatches-status-changed]] and to the responder's devices as [[socket-dispatch-updated]] or [[socket-dispatch-revoked]].
+
+`EN_ROUTE --> DECLINED` is the responder app's "Request Transfer". On the command center side it puts the responder in `UNAVAILABLE` (see above) rather than back in the pool.

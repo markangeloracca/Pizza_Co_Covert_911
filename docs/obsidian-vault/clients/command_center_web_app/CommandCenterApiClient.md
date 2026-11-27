@@ -19,7 +19,7 @@ generated: true
 ---
 
 **Responsibility:**
-REST client for incidents, responders, assignments, manual assign, triage override, simulation and presence. Also exports the Haversine helper.
+REST client for incidents, responders, assignments, manual assign, triage override, simulation and presence. A refused manual assign (HTTP 409) is raised as RequestRefusedError so the dashboard never fakes it. Also exports the Haversine helper.
 
 **Network & Events:**
 - **Routes:** GET /api/v1/dispatch/incidents; GET /api/v1/dispatch/responders; GET /api/v1/dispatch/assignments; POST /api/v1/dispatch/incidents/{id}/assign; PATCH /api/v1/dispatch/incidents/{id}/triage; POST /api/v1/dispatch/incidents/simulate; POST /api/v1/dispatch/responders/presence -> Routed via [[Spring API Gateway]]

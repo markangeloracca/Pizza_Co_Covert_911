@@ -9,7 +9,7 @@ emits:
   - "[[socket-incident-updated]]"
   - "[[socket-incident-location-updated]]"
   - "[[socket-responder-updated]]"
-  - "[[socket-dispatch-assigned]]"
+  - "[[socket-dispatch-assigned (Command Center Service)]]"
   - "[[socket-dispatch-status-changed]]"
 implements:
   - "[[RealtimeEventBroadcaster]]"
@@ -25,7 +25,7 @@ Hand-written Engine.IO v4 / Socket.IO v4 server over HTTP long-polling. Tracks c
 - **Kafka Pub/Sub:**
   - Produces: None
   - Consumes: None
-- **Websockets:** Emits [[socket-incident-created]], [[socket-incident-updated]], [[socket-incident-location-updated]], [[socket-responder-updated]], [[socket-dispatch-assigned]], [[socket-dispatch-status-changed]]
+- **Websockets:** Emits [[socket-incident-created]], [[socket-incident-updated]], [[socket-incident-location-updated]], [[socket-responder-updated]], [[socket-dispatch-assigned (Command Center Service)]], [[socket-dispatch-status-changed]]
 
 **Data & Dependencies:**
 - Uses: None

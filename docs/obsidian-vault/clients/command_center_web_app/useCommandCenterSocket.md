@@ -11,7 +11,7 @@ listens:
   - "[[socket-incident-updated]]"
   - "[[socket-incident-location-updated]]"
   - "[[socket-responder-updated]]"
-  - "[[socket-dispatch-assigned]]"
+  - "[[socket-dispatch-assigned (Command Center Service)]]"
   - "[[socket-dispatch-status-changed]]"
 injects:
   - "[[CommandCenterApiClient]]"
@@ -29,7 +29,7 @@ Hook that connects socket.io-client through the gateway and keeps incidents, res
 - **Kafka Pub/Sub:**
   - Produces: None
   - Consumes: None
-- **Websockets:** Listens for [[socket-incident-created]], [[socket-incident-updated]], [[socket-incident-location-updated]], [[socket-responder-updated]], [[socket-dispatch-assigned]], [[socket-dispatch-status-changed]]
+- **Websockets:** Listens for [[socket-incident-created]], [[socket-incident-updated]], [[socket-incident-location-updated]], [[socket-responder-updated]], [[socket-dispatch-assigned (Command Center Service)]], [[socket-dispatch-status-changed]]
 
 **Data & Dependencies:**
 - Uses: None

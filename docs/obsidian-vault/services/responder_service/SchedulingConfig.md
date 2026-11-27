@@ -8,7 +8,7 @@ generated: true
 ---
 
 **Responsibility:**
-Enables @Scheduled so [[ResponderNotificationHub]] can send keep-alives.
+Enables @Scheduled. Left over from the SSE stream's keep-alives; nothing in the service is scheduled any more.
 
 **Network & Events:**
 - **Routes:** None

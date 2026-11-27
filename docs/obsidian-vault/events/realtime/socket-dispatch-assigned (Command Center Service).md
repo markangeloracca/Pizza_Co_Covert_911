@@ -22,7 +22,7 @@ Pushes a new dispatch assignment to the dashboard.
 - **Kafka Pub/Sub:**
   - Produces: None
   - Consumes: None
-- **Websockets:** Socket.IO event `dispatch:assigned`, emitted by [[SocketIoRealtimeBroadcaster]], received by [[useCommandCenterSocket]]
+- **Websockets:** Socket.IO event `dispatch:assigned` on /socket.io, emitted by [[SocketIoRealtimeBroadcaster]], received by [[useCommandCenterSocket]]
 
 **Data & Dependencies:**
 - Uses: None

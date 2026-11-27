@@ -252,6 +252,8 @@ export function applyMapOverlays(
           "#f59e0b",
           "BUSY",
           "#38bdf8",
+          "UNAVAILABLE",
+          "#a855f7",
           /* OFF_DUTY / default */ "#71717a",
         ],
         "circle-radius": [

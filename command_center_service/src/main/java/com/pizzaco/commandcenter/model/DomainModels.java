@@ -122,6 +122,13 @@ public final class DomainModels {
             );
         }
     }
+    /**
+     * @param lastSeenAt        last time the responder's device was heard from (a presence
+     *                          heartbeat or a dispatch status update); null when never heard
+     *                          from since this service started tracking it
+     * @param unavailableReason why the unit is {@link ResponderState#UNAVAILABLE}, else null
+     * @param unavailableUntil  when an UNAVAILABLE unit becomes dispatchable on its own, else null
+     */
     public record ResponderUnit(
         String responderId,
         String callsign,
@@ -129,8 +136,28 @@ public final class DomainModels {
         Double lat,
         Double lng,
         String assignedIncidentId,
-        Instant updatedAt
-    ) {}
+        Instant updatedAt,
+        Instant lastSeenAt,
+        String unavailableReason,
+        Instant unavailableUntil
+    ) {
+        public ResponderUnit(
+            String responderId,
+            String callsign,
+            ResponderState state,
+            Double lat,
+            Double lng,
+            String assignedIncidentId,
+            Instant updatedAt
+        ) {
+            this(responderId, callsign, state, lat, lng, assignedIncidentId, updatedAt, null, null, null);
+        }
+
+        /** True when the device has not been heard from within {@code timeout} of {@code now}. */
+        public boolean isStale(Instant now, java.time.Duration timeout) {
+            return lastSeenAt == null || lastSeenAt.isBefore(now.minus(timeout));
+        }
+    }
     public record DispatchAssignment(
         String assignmentId,
         String incidentId,

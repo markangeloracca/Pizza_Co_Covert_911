@@ -75,6 +75,9 @@ export function DispatchCard({ dispatch, myLocation, callsign, alertLatencyMs, n
         dispatch.status === 'DISPATCHED' ? 'border-red-500 shadow-red-950/50' : 'border-slate-700'
       }`}
       aria-label={`Dispatch ${dispatch.incidentId}`}
+      data-testid="dispatch-card"
+      data-incident-id={dispatch.incidentId}
+      data-status={dispatch.status}
     >
       <header className={`px-4 py-3 ${dispatch.status === 'DISPATCHED' ? 'bg-red-600/15' : 'bg-slate-800/60'}`}>
         <div className="flex flex-wrap items-center gap-2">

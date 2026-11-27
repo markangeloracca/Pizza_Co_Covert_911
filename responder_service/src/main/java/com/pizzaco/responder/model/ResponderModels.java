@@ -4,11 +4,21 @@ import java.util.List;
 import java.util.Map;
 public final class ResponderModels {
     private ResponderModels() {}
+    /**
+     * @param ready optional: true when the responder has just said they are ready again after a
+     *              mid-call issue (transfer request). Routine heartbeats leave it null.
+     */
     public record ResponderPresenceRequest(
         String status,
         Double lat,
-        Double lng
-    ) {}
+        Double lng,
+        Boolean ready
+    ) {
+        public ResponderPresenceRequest(String status, Double lat, Double lng) {
+            this(status, lat, lng, null);
+        }
+    }
+    /** {@code ready} was added later and is optional, so older consumers simply ignore it. */
     public record ResponderPresenceEvent(
         String eventId,
         String eventType,
@@ -17,7 +27,8 @@ public final class ResponderModels {
         String callsign,
         String status,
         Double lat,
-        Double lng
+        Double lng,
+        Boolean ready
     ) {}
     public record DispatchAssignedEvent(
         String eventId,

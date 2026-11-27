@@ -1,0 +1,5 @@
+# Covertness rule: nothing on screen may reference emergencies, responders,
+# or dispatch. Run on every screen a bystander could see after ordering.
+appId: ${APP_ID}
+---
+- assertNotVisible: "(?i).*(emergency|incident|responder|dispatch|police|ambulance|911|victim|duress|suspect).*"

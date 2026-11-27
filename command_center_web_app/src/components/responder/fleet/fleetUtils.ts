@@ -20,7 +20,7 @@ export function computeResponderStateCounts(
       acc[r.state] = (acc[r.state] ?? 0) + 1
       return acc
     },
-    { AVAILABLE: 0, RESERVED: 0, BUSY: 0, OFF_DUTY: 0 } as Record<
+    { AVAILABLE: 0, RESERVED: 0, BUSY: 0, UNAVAILABLE: 0, OFF_DUTY: 0 } as Record<
       ResponderState,
       number
     >

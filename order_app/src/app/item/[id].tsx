@@ -194,7 +194,7 @@ export default function CustomizeItem() {
       </ScrollView>
 
       <GlassSurface style={[styles.bar, { paddingBottom: insets.bottom + Spacing.two }]}>
-        <Button fullWidth disabled={!canAdd} onPress={handleAdd}>
+        <Button fullWidth disabled={!canAdd} onPress={handleAdd} testID="item-add-to-cart">
           <Button.Icon>
             <Icon name="bag.badge.plus" size={18} color="onAccent" />
           </Button.Icon>

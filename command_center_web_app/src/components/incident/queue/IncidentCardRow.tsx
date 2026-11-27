@@ -40,6 +40,9 @@ export function IncidentCardRow({
     <button
       type="button"
       tabIndex={-1}
+      data-testid="incident-row"
+      data-incident-id={incident.incidentId}
+      data-state={incident.state}
       onClick={onSelect}
       onMouseEnter={() => onHover(true)}
       onMouseLeave={() => onHover(false)}

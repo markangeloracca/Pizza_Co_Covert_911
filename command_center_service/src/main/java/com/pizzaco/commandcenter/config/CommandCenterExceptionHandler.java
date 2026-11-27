@@ -23,6 +23,17 @@ public class CommandCenterExceptionHandler {
         ));
     }
 
+    /** The request is valid but the current state forbids it, e.g. assigning an unavailable unit. */
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<Map<String, Object>> handleConflict(IllegalStateException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+            "timestamp", Instant.now().toString(),
+            "status", HttpStatus.CONFLICT.value(),
+            "error", "Conflict",
+            "message", ex.getMessage() != null ? ex.getMessage() : "Not allowed in the current state"
+        ));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleBadRequest(IllegalArgumentException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(

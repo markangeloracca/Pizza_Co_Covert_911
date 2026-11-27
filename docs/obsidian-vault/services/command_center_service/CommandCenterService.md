@@ -21,7 +21,7 @@ generated: true
 ---
 
 **Responsibility:**
-Incident and responder state machine ([[Incident Lifecycle]]). Creates or merges incidents, handles verified cancellations and duress, picks responders, reserves and frees them, reassigns on decline, records assignments and caller breadcrumbs, and broadcasts each change.
+Incident and responder state machine ([[Incident Lifecycle]]). Creates or merges incidents, handles verified cancellations and duress, picks responders from units heard from within the presence timeout, reserves and frees them, reassigns on decline, marks a unit UNAVAILABLE when it asks for a mid-call transfer, and runs a scheduled sweep that takes silent units off duty and releases elapsed UNAVAILABLE windows. Records assignments and caller breadcrumbs, and broadcasts each change.
 
 **Network & Events:**
 - **Routes:** None

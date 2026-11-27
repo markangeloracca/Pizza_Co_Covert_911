@@ -47,10 +47,11 @@ export function TriageOverrideForm({
       </h3>
 
       <div>
-        <label className="mb-1 block text-xs font-medium text-muted-foreground">
+        <label htmlFor="triage-category" className="mb-1 block text-xs font-medium text-muted-foreground">
           Incident Category
         </label>
         <select
+          id="triage-category"
           value={category}
           onChange={(e) =>
             onCategoryChange(e.target.value as IncidentCategory)
@@ -66,10 +67,11 @@ export function TriageOverrideForm({
       </div>
 
       <div>
-        <label className="mb-1 block text-xs font-medium text-muted-foreground">
+        <label htmlFor="triage-priority" className="mb-1 block text-xs font-medium text-muted-foreground">
           Priority Level
         </label>
         <select
+          id="triage-priority"
           value={priority}
           onChange={(e) => onPriorityChange(e.target.value as PriorityLevel)}
           className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
@@ -83,10 +85,11 @@ export function TriageOverrideForm({
       </div>
 
       <div>
-        <label className="mb-1 block text-xs font-medium text-muted-foreground">
+        <label htmlFor="triage-suspect" className="mb-1 block text-xs font-medium text-muted-foreground">
           Suspect Status
         </label>
         <select
+          id="triage-suspect"
           value={suspectStatus}
           onChange={(e) =>
             onSuspectStatusChange(e.target.value as SuspectStatus)
@@ -102,10 +105,11 @@ export function TriageOverrideForm({
       </div>
 
       <div>
-        <label className="mb-1 block text-xs font-medium text-muted-foreground">
+        <label htmlFor="triage-note" className="mb-1 block text-xs font-medium text-muted-foreground">
           Append Operator Note
         </label>
         <input
+          id="triage-note"
           type="text"
           value={operatorNotes}
           onChange={(e) => onOperatorNotesChange(e.target.value)}

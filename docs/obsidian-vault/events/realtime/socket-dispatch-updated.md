@@ -4,10 +4,10 @@ type: realtime-event
 ecosystem: "[[Realtime Events]]"
 aliases:
   - "dispatch:updated"
-transport: "SSE"
+transport: "Socket.IO"
 wire_name: "dispatch:updated"
 emitters:
-  - "[[ResponderNotificationHub]]"
+  - "[[ResponderSocketIoBroadcaster]]"
 listeners:
   - "[[dispatchStream]]"
   - "[[useDispatchFeed]]"
@@ -15,7 +15,7 @@ generated: true
 ---
 
 **Responsibility:**
-Tells a responder's devices that one of their dispatches changed status.
+Tells a responder's devices that one of their dispatches changed (status, or details such as a priority escalation).
 
 **Network & Events:**
 - **Routes:** None
@@ -23,7 +23,7 @@ Tells a responder's devices that one of their dispatches changed status.
 - **Kafka Pub/Sub:**
   - Produces: None
   - Consumes: None
-- **Websockets:** SSE event `dispatch:updated` on GET /api/v1/responders/stream, emitted by [[ResponderNotificationHub]], received by [[dispatchStream]], [[useDispatchFeed]]
+- **Websockets:** Socket.IO event `dispatch:updated` on /api/v1/responders/socket.io, emitted by [[ResponderSocketIoBroadcaster]], received by [[dispatchStream]], [[useDispatchFeed]]
 
 **Data & Dependencies:**
 - Uses: None

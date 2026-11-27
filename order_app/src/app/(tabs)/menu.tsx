@@ -117,6 +117,7 @@ export default function MenuScreen() {
                 value={query}
                 onChangeText={setQuery}
                 placeholder="Search pizzas, flavors…"
+                testID="menu-search"
                 placeholderTextColor={theme.muted}
                 style={[styles.searchInput, { color: theme.text }]}
                 autoCapitalize="none"

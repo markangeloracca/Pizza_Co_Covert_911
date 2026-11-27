@@ -1,0 +1,32 @@
+# Launch and end on the welcome screen, signing out first if a session exists.
+appId: ${APP_ID}
+---
+- runFlow: launch.yaml
+- runFlow:
+    when:
+      visible:
+        id: "verify-start"
+    file: verify_identity.yaml
+- runFlow:
+    when:
+      visible:
+        id: "menu-search"
+    commands:
+      - tapOn:
+          text: "Account"
+          index: 0
+      - scrollUntilVisible:
+          element:
+            id: "account-sign-out"
+      - tapOn:
+          id: "account-sign-out"
+- runFlow:
+    when:
+      visible:
+        id: "sign-in-submit"
+    commands:
+      - back
+- extendedWaitUntil:
+    visible:
+      id: "welcome-get-started"
+    timeout: 20000

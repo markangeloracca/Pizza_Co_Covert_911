@@ -79,6 +79,7 @@ export default function SignIn() {
         <View style={styles.form}>
           <TextField
             label="Username"
+            testID="sign-in-username"
             value={username}
             onChangeText={setUsername}
             placeholder="your username"
@@ -88,6 +89,7 @@ export default function SignIn() {
           />
           <TextField
             label="Password"
+            testID="sign-in-password"
             value={password}
             onChangeText={setPassword}
             placeholder="••••••••"
@@ -95,9 +97,17 @@ export default function SignIn() {
             autoCapitalize="none"
           />
           {error ? (
-            <Text style={[styles.error, { color: theme.danger }]}>{error}</Text>
+            <Text testID="sign-in-error" style={[styles.error, { color: theme.danger }]}>
+              {error}
+            </Text>
           ) : null}
-          <Button fullWidth loading={loading} disabled={!canSubmit} onPress={handleSignIn}>
+          <Button
+            fullWidth
+            loading={loading}
+            disabled={!canSubmit}
+            onPress={handleSignIn}
+            testID="sign-in-submit"
+          >
             <Button.Text>Sign In</Button.Text>
           </Button>
         </View>

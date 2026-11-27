@@ -15,8 +15,18 @@ rest of `order_api` is a drop-in swap.
 cd order_app
 npm install
 cp .env.example .env   # then edit the API base URL if needed
-npx expo start         # press i (iOS), a (Android), w (web)
+npm start              # Metro on port 8085; press i (iOS), a (Android), w (web)
 ```
+
+Use `npm start` (or `./start-all.sh` from the repo root) rather than a bare
+`npx expo start`: Expo's default port, 8081, is Keycloak's.
+
+In development, a `localhost` / `127.0.0.1` API or Keycloak URL is rewritten
+to the host Metro was reached on (`src/config/env.ts`), so the same `.env`
+works on an iOS simulator, a physical phone on the same Wi-Fi, and the Android
+emulator. Release builds use the configured URLs unchanged.
+
+End-to-end UI tests for this app live in [`../order_app_e2e`](../order_app_e2e).
 
 Native bottom tabs and Liquid Glass require a dev build or a recent Expo Go.
 

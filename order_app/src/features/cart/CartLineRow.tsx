@@ -25,7 +25,7 @@ export function CartLineRow({ line, onChangeQuantity, onRemove }: CartLineRowPro
   const summary = lineSummary(line);
 
   return (
-    <Card style={styles.card}>
+    <Card style={styles.card} testID={`cart-line-${line.menuItemId}`}>
       <View style={styles.row}>
         <Image
           source={{ uri: line.imageUrl }}
@@ -43,6 +43,7 @@ export function CartLineRow({ line, onChangeQuantity, onRemove }: CartLineRowPro
             </Text>
             <Pressable
               onPress={() => onRemove(line.lineId)}
+              testID={`cart-line-${line.menuItemId}-remove`}
               hitSlop={10}
               accessibilityRole="button"
               accessibilityLabel={`Remove ${line.name}`}

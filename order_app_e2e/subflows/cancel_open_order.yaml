@@ -1,0 +1,21 @@
+# Cancel the order on screen with the customer's genuine safe PIN.
+#
+# This is also the suite's cleanup: every order a test places is a real covert
+# report. The genuine PIN closes its incident in the command center; any other
+# PIN would escalate it to critical instead.
+appId: ${APP_ID}
+---
+- scrollUntilVisible:
+    element:
+      id: "order-cancel-pin"
+- tapOn:
+    id: "order-cancel-pin"
+- inputText: ${SAFE_PIN}
+- tapOn: "Cancel this order"
+- tapOn:
+    id: "order-cancel-submit"
+- extendedWaitUntil:
+    visible: "Order Cancelled Successfully"
+    timeout: 20000
+- takeScreenshot: checkpoint-order-cancelled
+- runFlow: assert_covert.yaml

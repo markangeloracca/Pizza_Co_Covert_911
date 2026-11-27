@@ -45,6 +45,17 @@ app:
       callers-location-updated: callers.location-updated
       dispatches-assigned: dispatches.assigned
       dispatches-status-changed: dispatches.status-changed
+command-center:
+  responders:
+    # A unit whose device sends nothing (heartbeat or status update) for this long is taken off
+    # duty and never matched (GitHub #42). responder_web_app heartbeats every 15 s, but browsers
+    # slow timers in long-hidden tabs to about once a minute, so keep this comfortably above 60 s.
+    presence-timeout: ${RESPONDER_PRESENCE_TIMEOUT:90s}
+    # How long a mid-call transfer request keeps a unit UNAVAILABLE if the responder never says
+    # they are ready (GitHub #46). Matches responder_web_app's 30-minute window.
+    unavailable-window: ${RESPONDER_UNAVAILABLE_WINDOW:30m}
+    # How often silent units and elapsed unavailable windows are checked.
+    sweep-interval-ms: ${RESPONDER_SWEEP_INTERVAL_MS:5000}
 management:
   endpoints:
     web:

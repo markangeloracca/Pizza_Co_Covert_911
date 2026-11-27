@@ -1,0 +1,63 @@
+# Journey: a new customer opens the app, mistypes their password, then signs
+# in, verifies their identity, and reaches the menu.
+appId: ${APP_ID}
+name: 01_onboarding_sign_in
+tags:
+  - smoke
+  - auth
+---
+- runFlow: ../subflows/ensure_signed_out.yaml
+
+# Welcome screen
+- assertVisible:
+    id: "welcome-get-started"
+- runFlow: ../subflows/assert_covert.yaml
+- takeScreenshot: checkpoint-welcome
+- tapOn:
+    id: "welcome-get-started"
+
+# Sign-in is disabled until both fields have text.
+- assertVisible:
+    id: "sign-in-submit"
+    enabled: false
+
+# Wrong password → ordinary error, still on sign-in.
+- tapOn:
+    id: "sign-in-username"
+- inputText: ${USERNAME}
+- tapOn:
+    id: "sign-in-password"
+- inputText: "definitely-wrong"
+- tapOn:
+    id: "sign-in-submit"
+- extendedWaitUntil:
+    visible:
+      id: "sign-in-error"
+      text: "Incorrect username or password."
+    timeout: 15000
+- runFlow: ../subflows/assert_covert.yaml
+- takeScreenshot: checkpoint-wrong-password-refused
+
+# Correct password → verify identity → menu.
+- tapOn:
+    id: "sign-in-password"
+- eraseText: 40
+- inputText: ${PASSWORD}
+- tapOn:
+    id: "sign-in-submit"
+- runFlow: ../subflows/dismiss_save_password.yaml
+- extendedWaitUntil:
+    visible:
+      id: "verify-start"
+    timeout: 20000
+- tapOn:
+    id: "verify-start"
+- extendedWaitUntil:
+    visible: "Identity verified"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "menu-search"
+    timeout: 15000
+- assertVisible: "Today's Menu"
+- takeScreenshot: checkpoint-signed-in-menu

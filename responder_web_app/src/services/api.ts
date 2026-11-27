@@ -63,13 +63,19 @@ export function logSessionLogout(): Promise<unknown> {
   return request('/api/v1/responders/session/logout', { method: 'POST' })
 }
 
-export function updatePresence(onDuty: boolean, location: Coordinates | null): Promise<unknown> {
+/**
+ * Reports duty status and position. `ready` is sent only when the responder clears a mid-call
+ * issue: the command center keeps a unit that asked for a transfer UNAVAILABLE through routine
+ * heartbeats, and only this tells it the problem is over before its 30-minute window ends.
+ */
+export function updatePresence(onDuty: boolean, location: Coordinates | null, ready = false): Promise<unknown> {
   return request('/api/v1/responders/presence', {
     method: 'POST',
     body: JSON.stringify({
       status: onDuty ? 'AVAILABLE' : 'OFF_DUTY',
       lat: location?.latitude ?? null,
       lng: location?.longitude ?? null,
+      ...(ready ? { ready: true } : {}),
     }),
   })
 }

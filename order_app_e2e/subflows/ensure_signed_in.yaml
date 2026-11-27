@@ -1,0 +1,24 @@
+# Launch and end on the menu, signing in or verifying only if needed.
+appId: ${APP_ID}
+---
+- runFlow: launch.yaml
+- runFlow:
+    when:
+      visible:
+        id: "sign-in-submit"
+    commands:
+      - back
+- runFlow:
+    when:
+      visible:
+        id: "welcome-get-started"
+    file: sign_in.yaml
+- runFlow:
+    when:
+      visible:
+        id: "verify-start"
+    file: verify_identity.yaml
+- extendedWaitUntil:
+    visible:
+      id: "menu-search"
+    timeout: 30000

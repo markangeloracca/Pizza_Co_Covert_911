@@ -7,16 +7,16 @@ injects:
   - "[[socket-incident-updated]]"
   - "[[socket-incident-location-updated]]"
   - "[[socket-responder-updated]]"
-  - "[[socket-dispatch-assigned]]"
+  - "[[socket-dispatch-assigned (Command Center Service)]]"
   - "[[socket-dispatch-status-changed]]"
-  - "[[sse-dispatch-assigned]]"
-  - "[[sse-dispatch-updated]]"
-  - "[[sse-dispatch-revoked]]"
+  - "[[socket-dispatch-assigned (Responder Service)]]"
+  - "[[socket-dispatch-updated]]"
+  - "[[socket-dispatch-revoked]]"
 generated: true
 ---
 
 **Responsibility:**
-Index of the Socket.IO events (command center -> dashboard) and SSE events (responder service -> responder app).
+Index of the Socket.IO events: command center -> dispatcher dashboard on /socket.io, and responder service -> responder app on /api/v1/responders/socket.io.
 
 **Network & Events:**
 - **Routes:** None
@@ -28,7 +28,7 @@ Index of the Socket.IO events (command center -> dashboard) and SSE events (resp
 
 **Data & Dependencies:**
 - Uses: None
-- Injects: [[socket-incident-created]], [[socket-incident-updated]], [[socket-incident-location-updated]], [[socket-responder-updated]], [[socket-dispatch-assigned]], [[socket-dispatch-status-changed]], [[sse-dispatch-assigned]], [[sse-dispatch-updated]], [[sse-dispatch-revoked]]
+- Injects: [[socket-incident-created]], [[socket-incident-updated]], [[socket-incident-location-updated]], [[socket-responder-updated]], [[socket-dispatch-assigned (Command Center Service)]], [[socket-dispatch-status-changed]], [[socket-dispatch-assigned (Responder Service)]], [[socket-dispatch-updated]], [[socket-dispatch-revoked]]
 
 ```dataview
 TABLE transport, wire_name AS Event, emitters, listeners

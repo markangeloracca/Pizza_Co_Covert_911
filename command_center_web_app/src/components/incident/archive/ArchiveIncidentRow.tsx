@@ -32,7 +32,12 @@ export function ArchiveIncidentRow({
   const closedAtIso = incident.resolvedAt ?? incident.updatedAt
 
   return (
-    <li role="option" aria-selected={isSelected}>
+    <li
+      role="option"
+      aria-selected={isSelected}
+      data-testid="archive-row"
+      data-incident-id={incident.incidentId}
+    >
       <button
         type="button"
         onClick={() => onSelect(incident.incidentId)}

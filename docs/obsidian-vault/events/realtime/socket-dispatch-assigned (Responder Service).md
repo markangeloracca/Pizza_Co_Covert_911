@@ -4,10 +4,10 @@ type: realtime-event
 ecosystem: "[[Realtime Events]]"
 aliases:
   - "dispatch:assigned"
-transport: "SSE"
+transport: "Socket.IO"
 wire_name: "dispatch:assigned"
 emitters:
-  - "[[ResponderNotificationHub]]"
+  - "[[ResponderSocketIoBroadcaster]]"
 listeners:
   - "[[dispatchStream]]"
   - "[[useDispatchFeed]]"
@@ -23,7 +23,7 @@ Tells a responder's devices a new dispatch is waiting for accept or decline (set
 - **Kafka Pub/Sub:**
   - Produces: None
   - Consumes: None
-- **Websockets:** SSE event `dispatch:assigned` on GET /api/v1/responders/stream, emitted by [[ResponderNotificationHub]], received by [[dispatchStream]], [[useDispatchFeed]]
+- **Websockets:** Socket.IO event `dispatch:assigned` on /api/v1/responders/socket.io, emitted by [[ResponderSocketIoBroadcaster]], received by [[dispatchStream]], [[useDispatchFeed]]
 
 **Data & Dependencies:**
 - Uses: None

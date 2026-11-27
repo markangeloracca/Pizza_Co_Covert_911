@@ -27,7 +27,7 @@ emits:
   - "[[socket-incident-updated]]"
   - "[[socket-incident-location-updated]]"
   - "[[socket-responder-updated]]"
-  - "[[socket-dispatch-assigned]]"
+  - "[[socket-dispatch-assigned (Command Center Service)]]"
   - "[[socket-dispatch-status-changed]]"
 uses:
   - "[[command_center_db]]"
@@ -36,7 +36,7 @@ generated: true
 ---
 
 **Responsibility:**
-Dispatch brain (port 8084). Turns decoded incidents into tracked incidents, matches the nearest available responder, handles declines, situation updates, cancellations and caller location, and streams every change to the dispatcher dashboard. See [[Incident Lifecycle]].
+Dispatch brain (port 8084). Turns decoded incidents into tracked incidents, matches the nearest available responder that has been heard from recently, handles declines, mid-call transfer requests, situation updates, cancellations and caller location, takes silent units off duty, and streams every change to the dispatcher dashboard. See [[Incident Lifecycle]].
 
 **Network & Events:**
 - **Routes:** GET /api/v1/dispatch/incidents; GET /api/v1/dispatch/incidents/{incidentId}; POST /api/v1/dispatch/incidents/{incidentId}/assign; PATCH /api/v1/dispatch/incidents/{incidentId}/triage; POST /api/v1/dispatch/incidents/simulate; POST /api/v1/dispatch/responders/presence; GET /api/v1/dispatch/responders; GET /api/v1/dispatch/assignments; GET /socket.io; POST /socket.io -> Routed via [[Spring API Gateway]]
@@ -44,7 +44,7 @@ Dispatch brain (port 8084). Turns decoded incidents into tracked incidents, matc
 - **Kafka Pub/Sub:**
   - Produces: [[topic-incidents-decoded-dlq]], [[topic-dispatches-assigned]]
   - Consumes: [[topic-callers-location-updated]], [[topic-dispatches-status-changed]], [[topic-incidents-decoded]], [[topic-responders-presence-updated]]
-- **Websockets:** Emits [[socket-incident-created]], [[socket-incident-updated]], [[socket-incident-location-updated]], [[socket-responder-updated]], [[socket-dispatch-assigned]], [[socket-dispatch-status-changed]]
+- **Websockets:** Emits [[socket-incident-created]], [[socket-incident-updated]], [[socket-incident-location-updated]], [[socket-responder-updated]], [[socket-dispatch-assigned (Command Center Service)]], [[socket-dispatch-status-changed]]
 
 **Data & Dependencies:**
 - Uses: [[command_center_db]]

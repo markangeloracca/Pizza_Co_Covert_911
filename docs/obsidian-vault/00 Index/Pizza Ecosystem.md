@@ -39,7 +39,7 @@ Hub of the covert emergency-reporting system disguised as a pizza ordering app. 
 
 ## Start here
 
-- **Flows (hand-written):** [[End-to-End Order Flow]], [[Covert Code]], [[Incident Lifecycle]], and the canvas `flows/Order to Dispatch Flow.canvas`
+- **Flows (hand-written):** [[End-to-End Order Flow]], [[Covert Code]], [[Incident Lifecycle]], [[End-to-End Test Suites]], and the canvas `flows/Order to Dispatch Flow.canvas`
 - **Indexes:** [[Services]], [[Kafka Topics]], [[Realtime Events]], [[Databases]], [[Clients]]
 - **Platform:** [[Spring API Gateway]], [[Keycloak IAM]], [[Eureka Server]], [[Kafka Broker]], [[PostgreSQL]]
 - **Microservices:** [[Order Service]], [[Order Incident Adapter Service]], [[Command Center Service]], [[Responder Service]], [[Live Location Service]]

@@ -213,6 +213,7 @@ export default function Checkout() {
           onSelect={handleAddressSelected}
           onSearchingChange={handleAddressSearching}
           placeholder="Start typing your address…"
+          testID="checkout-address"
         />
         {savedAddress ? (
           <SavedAddressOption
@@ -232,6 +233,7 @@ export default function Checkout() {
           <View style={styles.inlineField}>
             <TextField
               label="Unit (optional)"
+              testID="checkout-unit"
               value={unit}
               onChangeText={setUnit}
               placeholder="Apt 4B"
@@ -240,6 +242,7 @@ export default function Checkout() {
           <View style={styles.inlineField}>
             <TextField
               label="Buzzer / access (optional)"
+              testID="checkout-access-code"
               value={accessCode}
               onChangeText={setAccessCode}
               placeholder="#1234"
@@ -251,6 +254,7 @@ export default function Checkout() {
 
         <TextField
           label="Notes for the kitchen (optional)"
+          testID="checkout-notes"
           value={notes}
           onChangeText={setNotes}
           placeholder="Ring the doorbell, leave at door…"
@@ -285,12 +289,20 @@ export default function Checkout() {
         </Card>
 
         {error ? (
-          <Text style={[styles.error, { color: theme.danger }]}>{error}</Text>
+          <Text testID="checkout-error" style={[styles.error, { color: theme.danger }]}>
+            {error}
+          </Text>
         ) : null}
       </ScrollView>
 
       <GlassSurface style={[styles.bar, { paddingBottom: insets.bottom + Spacing.two }]}>
-        <Button fullWidth loading={placing} disabled={!canPlace} onPress={handlePlaceOrder}>
+        <Button
+          fullWidth
+          loading={placing}
+          disabled={!canPlace}
+          onPress={handlePlaceOrder}
+          testID="checkout-place-order"
+        >
           <Button.Icon>
             <Icon name="checkmark.circle.fill" size={18} color="onAccent" />
           </Button.Icon>

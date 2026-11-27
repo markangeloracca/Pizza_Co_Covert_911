@@ -36,6 +36,7 @@ export function QuantityStepper({
         hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel="Decrease quantity"
+        testID="qty-decrease"
         style={[styles.btn, value <= min ? styles.btnDisabled : null]}
       >
         <Icon name="minus" size={16} color="text" weight="bold" />
@@ -49,6 +50,7 @@ export function QuantityStepper({
         hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel="Increase quantity"
+        testID="qty-increase"
         style={[styles.btn, value >= max ? styles.btnDisabled : null]}
       >
         <Icon name="plus" size={16} color="text" weight="bold" />

@@ -128,7 +128,8 @@ public class ResponderDispatchService implements ResponderDispatchOperations {
             callsign,
             normalizedStatus,
             request != null ? request.lat() : null,
-            request != null ? request.lng() : null
+            request != null ? request.lng() : null,
+            request != null && Boolean.TRUE.equals(request.ready()) ? Boolean.TRUE : null
         );
         presencePublisher.publishResponderPresence(event);
         activityLogger.logPresenceUpdate(responderId, normalizedStatus, event.lat(), event.lng(), event.occurredAt());

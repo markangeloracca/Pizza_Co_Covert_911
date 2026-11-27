@@ -14,7 +14,7 @@ generated: true
 ---
 
 **Responsibility:**
-Pushes a responder unit's new state or position.
+Pushes a responder unit's new state, position, last-seen time or unavailability reason.
 
 **Network & Events:**
 - **Routes:** None
@@ -22,7 +22,7 @@ Pushes a responder unit's new state or position.
 - **Kafka Pub/Sub:**
   - Produces: None
   - Consumes: None
-- **Websockets:** Socket.IO event `responder:updated`, emitted by [[SocketIoRealtimeBroadcaster]], received by [[useCommandCenterSocket]]
+- **Websockets:** Socket.IO event `responder:updated` on /socket.io, emitted by [[SocketIoRealtimeBroadcaster]], received by [[useCommandCenterSocket]]
 
 **Data & Dependencies:**
 - Uses: None

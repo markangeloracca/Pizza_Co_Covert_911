@@ -8,7 +8,7 @@ generated: true
 ---
 
 **Responsibility:**
-Records for presence, assigned and status-changed events, decision and status requests, and the dispatch view.
+Records for presence (with an optional `ready` flag), assigned and status-changed events, decision and status requests, and the dispatch view.
 
 **Network & Events:**
 - **Routes:** None

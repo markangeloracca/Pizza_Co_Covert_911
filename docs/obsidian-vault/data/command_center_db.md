@@ -14,7 +14,7 @@ generated: true
 ---
 
 **Responsibility:**
-Database owned by [[Command Center Service]]. Tables: `incidents`, `responders`, `dispatch_assignments`. Added later: incidents.location_history (V2__add_incident_location_history.sql).
+Database owned by [[Command Center Service]]. Tables: `incidents`, `responders`, `dispatch_assignments`. Added later: incidents.location_history (V2__add_incident_location_history.sql), responders.last_seen_at (V3__add_responder_presence_tracking.sql), responders.unavailable_reason (V3__add_responder_presence_tracking.sql), responders.unavailable_until (V3__add_responder_presence_tracking.sql).
 
 **Network & Events:**
 - **Routes:** None

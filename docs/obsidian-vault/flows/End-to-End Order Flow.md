@@ -26,12 +26,12 @@ sequenceDiagram
     OS-)AD: orders.placed (key userId)
     AD->>AD: decode pizza/size/crust/add-ons, check safe PIN
     AD-)CC: incidents.decoded
-    CC->>CC: create or merge incident, pick nearest AVAILABLE responder
+    CC->>CC: create or merge incident, pick nearest AVAILABLE responder heard from in the last 90 s
     CC--)CW: Socket.IO incident:created / incident:updated
     CC-)RS: dispatches.assigned (key incidentId)
     CC-)OS: dispatches.assigned
     OS->>OS: covert status "being prepared"
-    RS--)RW: SSE dispatch:assigned (alarm)
+    RS--)RW: Socket.IO dispatch:assigned (alarm)
     RW->>GW: POST /api/v1/responders/dispatches/{id}/accept
     GW->>RS: forward (ROLE_RESPONDER)
     RS-)CC: dispatches.status-changed ACCEPTED / EN_ROUTE / ON_SCENE / RESOLVED
@@ -52,10 +52,10 @@ sequenceDiagram
 2. [[OrderService]] saves to [[order_db]] and publishes through [[OrderKafkaProducer]] to [[topic-orders-placed]].
 3. [[OrderPlacedConsumer]] hands the order to [[CovertIncidentDecoderService]] ([[Covert Code]]). [[KafkaDecodedIncidentPublisher]] publishes to [[topic-incidents-decoded]]. Orders that keep failing land on [[topic-orders-placed-dlq]].
 4. [[IncidentDecodedConsumer]] passes the incident to [[CommandCenterService]], which uses [[HaversineNearestResponderStrategy]] to pick a responder and [[CommandCenterKafkaProducer]] to publish [[topic-dispatches-assigned]]. [[SocketIoRealtimeBroadcaster]] pushes [[socket-incident-created]] to [[useCommandCenterSocket]].
-5. [[DispatchAssignedConsumer]] records the dispatch. [[ResponderNotificationHub]] sends [[sse-dispatch-assigned]] to [[dispatchStream]].
+5. [[DispatchAssignedConsumer]] records the dispatch. [[ResponderSocketIoBroadcaster]] pushes [[socket-dispatch-assigned (Responder Service)]] through [[ResponderSocketIoController]] to [[dispatchStream]]. Later changes arrive as [[socket-dispatch-updated]] or [[socket-dispatch-revoked]].
 6. [[DispatchProgressConsumer]] and [[CovertOrderTracker]] turn the same events into neutral statuses ([[CustomerOrderStatus]]).
 7. The responder's actions go through [[ResponderController]] and [[ResponderDispatchService]] to [[topic-dispatches-status-changed]], which [[DispatchStatusConsumer]] applies ([[Incident Lifecycle]]).
-8. In parallel, [[usePresence]] keeps [[topic-responders-presence-updated]] current and [[useLiveOrderLocation]] feeds [[topic-callers-location-updated]].
+8. In parallel, [[usePresence]] keeps [[topic-responders-presence-updated]] current with a 15 s heartbeat, and [[useLiveOrderLocation]] feeds [[topic-callers-location-updated]]. If a responder's heartbeats stop (app closed, crash, lost network), the command center takes the unit off duty after 90 s and stops matching it. See [[Incident Lifecycle]].
 
 ## Follow-up orders
 

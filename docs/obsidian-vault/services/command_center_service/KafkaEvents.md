@@ -8,7 +8,7 @@ generated: true
 ---
 
 **Responsibility:**
-Records for every event the command center reads or writes.
+Records for every event the command center reads or writes. ResponderPresenceEvent carries an optional `ready` flag that clears a mid-call issue.
 
 **Network & Events:**
 - **Routes:** None

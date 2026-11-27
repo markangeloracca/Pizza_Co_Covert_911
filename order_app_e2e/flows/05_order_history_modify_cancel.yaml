@@ -1,0 +1,51 @@
+# Journey: track an order from history, update it, then cancel it.
+#
+# Covers GET /orders, GET /order-status, POST /order/{id}/modify (an order-level
+# add-on plus kitchen notes) and POST /order/{id}/cancel.
+appId: ${APP_ID}
+name: 05_order_history_modify_cancel
+tags:
+  - orders
+---
+- runFlow: ../subflows/ensure_signed_in.yaml
+- runFlow:
+    file: ../subflows/add_pizza.yaml
+    env:
+      PIZZA: PEPPERONI_FEAST
+      SIZE: PERSONAL
+      CRUST: REGULAR
+      ITEM_OPTION: ""
+- runFlow: ../subflows/checkout_and_place.yaml
+- tapOn:
+    id: "confirmation-back-to-menu"
+
+- runFlow: ../subflows/open_latest_order.yaml
+- assertVisible: "Order placed|Preparing|Out for delivery"
+
+# Update is disabled until something changes.
+- scrollUntilVisible:
+    element:
+      id: "order-modify-submit"
+- assertVisible:
+    id: "order-modify-submit"
+    enabled: false
+
+- scrollUntilVisible:
+    element:
+      id: "option-EXTRA_NAPKINS"
+    centerElement: true
+- tapOn:
+    id: "option-EXTRA_NAPKINS"
+- tapOn:
+    id: "order-modify-notes"
+- inputText: "Please ring the bell"
+- tapOn: "Update notes for the kitchen"
+- tapOn:
+    id: "order-modify-submit"
+- extendedWaitUntil:
+    visible: "Your order has been updated."
+    timeout: 15000
+- takeScreenshot: checkpoint-order-updated
+- runFlow: ../subflows/assert_covert.yaml
+
+- runFlow: ../subflows/cancel_open_order.yaml

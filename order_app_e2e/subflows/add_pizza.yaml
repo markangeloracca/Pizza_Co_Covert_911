@@ -1,0 +1,50 @@
+# Customize one pizza and add it to the cart. Starts and ends on the menu.
+#
+# Inputs (env): PIZZA, SIZE, CRUST — catalog codes from GET /api/v1/menu.
+# Optional: ITEM_OPTION — one per-item add-on or extra code.
+#
+# Options are scrolled to the centre before each tap: a row at the bottom edge
+# can sit behind the "Add to Cart" bar, and a tap there adds the pizza instead.
+appId: ${APP_ID}
+---
+- scrollUntilVisible:
+    element:
+      id: "menu-item-${PIZZA}-choose"
+    centerElement: true
+- tapOn:
+    id: "menu-item-${PIZZA}-choose"
+- extendedWaitUntil:
+    visible:
+      id: "item-add-to-cart"
+    timeout: 15000
+
+- scrollUntilVisible:
+    element:
+      id: "option-${SIZE}"
+    centerElement: true
+- tapOn:
+    id: "option-${SIZE}"
+- scrollUntilVisible:
+    element:
+      id: "option-${CRUST}"
+    centerElement: true
+- tapOn:
+    id: "option-${CRUST}"
+
+- runFlow:
+    when:
+      true: ${ITEM_OPTION}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "option-${ITEM_OPTION}"
+          centerElement: true
+      - tapOn:
+          id: "option-${ITEM_OPTION}"
+
+- tapOn:
+    id: "item-add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "menu-search"
+    timeout: 10000

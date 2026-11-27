@@ -8,7 +8,7 @@ generated: true
 ---
 
 **Responsibility:**
-Drawer listing responder units, their state and the recent dispatch log.
+Drawer listing responder units, their state (including UNAVAILABLE with its reason and when it clears) and the recent dispatch log.
 
 **Network & Events:**
 - **Routes:** None

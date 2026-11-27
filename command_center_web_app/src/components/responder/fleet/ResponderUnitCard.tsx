@@ -18,7 +18,12 @@ export function ResponderUnitCard({
   const stateCfg = RESPONDER_STATE_CONFIG[unit.state]
 
   return (
-    <div className="rounded-xl border border-border bg-background/70 p-3 transition-colors hover:border-primary/40">
+    <div
+      data-testid="fleet-unit"
+      data-responder-id={unit.responderId}
+      data-state={unit.state}
+      className="rounded-xl border border-border bg-background/70 p-3 transition-colors hover:border-primary/40"
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -61,6 +66,27 @@ export function ResponderUnitCard({
           Locate
         </button>
       </div>
+
+      {unit.state === "UNAVAILABLE" && (
+        <div
+          data-testid="fleet-unit-unavailable"
+          className="mt-2.5 rounded-lg border border-purple-500/30 bg-purple-500/10 px-2.5 py-1.5 text-xs text-foreground"
+        >
+          <p className="font-semibold">
+            Unavailable: {unit.unavailableReason ?? "mid-call issue"}
+          </p>
+          {unit.unavailableUntil && (
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Do not assign · clears by{" "}
+              {new Date(unit.unavailableUntil).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}{" "}
+              or when the responder reports ready
+            </p>
+          )}
+        </div>
+      )}
 
       {unit.assignedIncidentId && (
         <div className="mt-2.5 flex items-center justify-between rounded-lg border border-primary/25 bg-primary/8 px-2.5 py-1.5 text-xs">

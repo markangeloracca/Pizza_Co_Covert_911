@@ -24,7 +24,10 @@ public class ResponderRepository {
                 lat,
                 lng,
                 assigned_incident_id,
-                updated_at
+                updated_at,
+                last_seen_at,
+                unavailable_reason,
+                unavailable_until
             )
             VALUES (
                 :responderId,
@@ -33,7 +36,10 @@ public class ResponderRepository {
                 :lat,
                 :lng,
                 :assignedIncidentId,
-                :updatedAt
+                :updatedAt,
+                :lastSeenAt,
+                :unavailableReason,
+                :unavailableUntil
             )
             ON CONFLICT (responder_id)
             DO UPDATE SET
@@ -42,7 +48,10 @@ public class ResponderRepository {
                 lat = EXCLUDED.lat,
                 lng = EXCLUDED.lng,
                 assigned_incident_id = EXCLUDED.assigned_incident_id,
-                updated_at = EXCLUDED.updated_at
+                updated_at = EXCLUDED.updated_at,
+                last_seen_at = EXCLUDED.last_seen_at,
+                unavailable_reason = EXCLUDED.unavailable_reason,
+                unavailable_until = EXCLUDED.unavailable_until
             """;
         MapSqlParameterSource params = new MapSqlParameterSource()
             .addValue("responderId", responder.responderId())
@@ -57,7 +66,10 @@ public class ResponderRepository {
             .addValue(
                 "updatedAt",
                 Timestamp.from(responder.updatedAt())
-            );
+            )
+            .addValue("lastSeenAt", toTimestamp(responder.lastSeenAt()))
+            .addValue("unavailableReason", responder.unavailableReason())
+            .addValue("unavailableUntil", toTimestamp(responder.unavailableUntil()));
         jdbc.update(sql, params);
     }
     public Optional<ResponderUnit> findById(String responderId) {
@@ -96,8 +108,17 @@ public class ResponderRepository {
             readNullableDouble(rs, "lat"),
             readNullableDouble(rs, "lng"),
             rs.getString("assigned_incident_id"),
-            updatedTimestamp.toInstant()
+            updatedTimestamp.toInstant(),
+            toInstant(rs.getTimestamp("last_seen_at")),
+            rs.getString("unavailable_reason"),
+            toInstant(rs.getTimestamp("unavailable_until"))
         );
+    }
+    private static Timestamp toTimestamp(java.time.Instant instant) {
+        return instant != null ? Timestamp.from(instant) : null;
+    }
+    private static java.time.Instant toInstant(Timestamp timestamp) {
+        return timestamp != null ? timestamp.toInstant() : null;
     }
     private Double readNullableDouble(
         ResultSet rs,

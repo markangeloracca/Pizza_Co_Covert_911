@@ -34,6 +34,7 @@ export function MenuItemCard({ item, onOpen }: MenuItemCardProps) {
       <Card elevated={false}>
         <Pressable
           onPress={() => onOpen(item.id)}
+          testID={`menu-item-${item.id}`}
           accessibilityRole="button"
           accessibilityLabel={`Customize ${item.name}`}
           style={styles.body}
@@ -62,7 +63,12 @@ export function MenuItemCard({ item, onOpen }: MenuItemCardProps) {
         </Pressable>
 
         <View style={[styles.actions, { borderTopColor: theme.border }]}>
-          <Button size="sm" onPress={() => onOpen(item.id)} style={styles.addBtn}>
+          <Button
+            size="sm"
+            onPress={() => onOpen(item.id)}
+            style={styles.addBtn}
+            testID={`menu-item-${item.id}-choose`}
+          >
             <Button.Icon>
               <Icon name="slider.horizontal.3" size={15} color="onAccent" weight="bold" />
             </Button.Icon>

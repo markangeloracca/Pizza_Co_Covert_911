@@ -54,6 +54,11 @@ public final class KafkaEvents {
         String orderId,
         CallerCoordinates coordinates
     ) {}
+    /**
+     * @param ready optional, added later (backward compatible): true when the responder has just
+     *              told their app they are ready again after a mid-call issue. A plain heartbeat
+     *              leaves it null, so it never clears an UNAVAILABLE unit by accident.
+     */
     public record ResponderPresenceEvent(
         String eventId,
         String eventType,
@@ -62,8 +67,22 @@ public final class KafkaEvents {
         String callsign,
         String status,
         Double lat,
-        Double lng
-    ) {}
+        Double lng,
+        Boolean ready
+    ) {
+        public ResponderPresenceEvent(
+            String eventId,
+            String eventType,
+            Instant occurredAt,
+            String responderId,
+            String callsign,
+            String status,
+            Double lat,
+            Double lng
+        ) {
+            this(eventId, eventType, occurredAt, responderId, callsign, status, lat, lng, null);
+        }
+    }
     public record DispatchStatusChangedEvent(
         String eventId,
         String eventType,

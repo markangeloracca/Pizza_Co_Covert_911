@@ -24,6 +24,7 @@ import com.pizzaco.commandcenter.model.KafkaEvents.SubjectInfo;
 import com.pizzaco.commandcenter.model.PriorityLevel;
 import com.pizzaco.commandcenter.model.ResponderState;
 import com.pizzaco.commandcenter.model.SuspectStatus;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -40,6 +41,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import com.pizzaco.commandcenter.repository.IncidentRepository;
 import com.pizzaco.commandcenter.repository.ResponderRepository;
@@ -56,6 +59,21 @@ public class CommandCenterService implements
     private static final int MAX_LOCATION_HISTORY_POINTS = 50;
     private static final double MIN_BREADCRUMB_DISTANCE_KM = 0.005; // 5 meters
     private static final double SIGNIFICANT_REDISPATCH_MOVEMENT_KM = 0.05; // 50 meters
+    /** eventType of the OFF_DUTY this service raises itself for a unit that went silent. */
+    private static final String PRESENCE_TIMED_OUT = "RESPONDER_PRESENCE_TIMED_OUT";
+    private static final String DEFAULT_TRANSFER_REASON = "Mid-call transfer requested";
+    /**
+     * A unit whose device has not been heard from for this long is no longer trusted to be on
+     * duty (GitHub #42). responder_web_app heartbeats every 15 s, but browsers throttle timers in
+     * tabs hidden for a while to about once a minute, and such a tab still receives dispatches.
+     * The default leaves room for that so a backgrounded responder is not dropped.
+     */
+    private Duration presenceTimeout = Duration.ofSeconds(90);
+    /**
+     * How long a mid-call transfer keeps a unit UNAVAILABLE if the responder never says they are
+     * ready (GitHub #46). Matches responder_web_app's own 30-minute mid-call issue window.
+     */
+    private Duration unavailableWindow = Duration.ofMinutes(30);
     private final DispatchEventPublisher dispatchEventPublisher;
     private final ResponderMatchingStrategy responderMatchingStrategy;
     private final RealtimeEventBroadcaster realtimeBroadcaster;
@@ -178,6 +196,15 @@ public class CommandCenterService implements
             );
         }
     }
+    @Autowired(required = false)
+    void configureResponderPresence(
+        @Value("${command-center.responders.presence-timeout:90s}") Duration presenceTimeout,
+        @Value("${command-center.responders.unavailable-window:30m}") Duration unavailableWindow
+    ) {
+        this.presenceTimeout = presenceTimeout;
+        this.unavailableWindow = unavailableWindow;
+    }
+
     @Override
     public synchronized Incident handleDecodedIncident(IncidentDecodedEvent decoded) {
         if (decoded == null) {
@@ -262,6 +289,8 @@ public class CommandCenterService implements
         String rawStatus = event.status() != null ? event.status().trim().toUpperCase(Locale.ROOT) : "AVAILABLE";
         Instant now = Instant.now();
         if ("OFF_DUTY".equals(rawStatus)) {
+            // A timeout is raised by this service, not by the device, so it is not a sighting.
+            boolean timedOut = PRESENCE_TIMED_OUT.equals(event.eventType());
             ResponderUnit offDutyUnit = new ResponderUnit(
                 responderId,
                 event.callsign() != null ? event.callsign() : (existing != null ? existing.callsign() : responderId),
@@ -269,7 +298,10 @@ public class CommandCenterService implements
                 event.lat() != null ? event.lat() : (existing != null ? existing.lat() : null),
                 event.lng() != null ? event.lng() : (existing != null ? existing.lng() : null),
                 null,
-                now
+                now,
+                timedOut ? (existing != null ? existing.lastSeenAt() : null) : now,
+                null,
+                null
             );
             if (responderRepository != null) {
                 responderRepository.save(offDutyUnit);
@@ -300,9 +332,23 @@ public class CommandCenterService implements
         }
         ResponderState nextState = ResponderState.AVAILABLE;
         String activeIncidentId = null;
+        String unavailableReason = null;
+        Instant unavailableUntil = null;
         if (existing != null && (existing.state() == ResponderState.RESERVED || existing.state() == ResponderState.BUSY)) {
             nextState = existing.state();
             activeIncidentId = existing.assignedIncidentId();
+        } else if (existing != null
+            && existing.state() == ResponderState.UNAVAILABLE
+            && !Boolean.TRUE.equals(event.ready())
+            && existing.unavailableUntil() != null
+            && now.isBefore(existing.unavailableUntil())) {
+            // A routine heartbeat is not the responder saying the problem is over (#46).
+            nextState = ResponderState.UNAVAILABLE;
+            unavailableReason = existing.unavailableReason();
+            unavailableUntil = existing.unavailableUntil();
+        } else if (existing != null && existing.state() == ResponderState.UNAVAILABLE) {
+            log.info("Responder {} is available again after a mid-call issue ({})",
+                responderId, Boolean.TRUE.equals(event.ready()) ? "responder ready" : "window elapsed");
         }
         ResponderUnit updatedUnit = new ResponderUnit(
             responderId,
@@ -311,7 +357,10 @@ public class CommandCenterService implements
             event.lat() != null ? event.lat() : (existing != null ? existing.lat() : null),
             event.lng() != null ? event.lng() : (existing != null ? existing.lng() : null),
             activeIncidentId,
-            now
+            now,
+            now,
+            unavailableReason,
+            unavailableUntil
         );
         if (responderRepository != null) {
             responderRepository.save(updatedUnit);
@@ -338,6 +387,10 @@ public class CommandCenterService implements
         String status = event.status() != null ? event.status().trim().toUpperCase(Locale.ROOT) : "";
         String responderId = event.responderId() != null ? event.responderId() : incident.assignedResponderId();
         Instant now = Instant.now();
+        if (event.responderId() != null) {
+            // A status update comes from the responder's device, so it proves the device is alive.
+            markSeen(event.responderId(), now);
+        }
         Incident result = switch (status) {
             case "ACCEPTED" -> {
                 if (responderId != null) {
@@ -362,7 +415,18 @@ public class CommandCenterService implements
                 yield accepted;
             }
             case "DECLINED" -> {
-                if (responderId != null) {
+                // Declining an offer just returns the unit to the pool. Declining a call the
+                // responder had already set out on is a transfer request: something on their side
+                // (vehicle, medical, safety) stops them, so they cannot take other work either (#46).
+                boolean transferRequest = responderId != null
+                    && responderId.equals(incident.assignedResponderId())
+                    && (incident.state() == IncidentState.EN_ROUTE || incident.state() == IncidentState.ON_SCENE);
+                if (transferRequest) {
+                    String reason = event.reason() != null && !event.reason().isBlank()
+                        ? event.reason().trim()
+                        : DEFAULT_TRANSFER_REASON;
+                    markUnavailable(responderId, reason, now.plus(unavailableWindow), event.lat(), event.lng());
+                } else if (responderId != null) {
                     updateResponderState(responderId, ResponderState.AVAILABLE, null, event.lat(), event.lng());
                 }
                 Set<String> updatedDeclined = new LinkedHashSet<>(incident.declinedResponderIds());
@@ -504,6 +568,16 @@ public class CommandCenterService implements
         ResponderUnit responder = respondersById.get(responderId);
         if (responder == null) {
             throw new NoSuchElementException("Responder not found: " + responderId);
+        }
+        if (responder.state() == ResponderState.OFF_DUTY) {
+            throw new IllegalStateException("Responder " + responderId + " is off duty and cannot be assigned");
+        }
+        if (responder.state() == ResponderState.UNAVAILABLE) {
+            throw new IllegalStateException("Responder " + responderId + " is unavailable ("
+                + responder.unavailableReason() + ") and cannot be assigned");
+        }
+        if (responder.isStale(Instant.now(), presenceTimeout)) {
+            throw new IllegalStateException("Responder " + responderId + " has not been heard from recently and cannot be assigned");
         }
         Set<String> cleanedDeclined = new LinkedHashSet<>(incident.declinedResponderIds());
         cleanedDeclined.remove(responderId);
@@ -938,7 +1012,7 @@ public class CommandCenterService implements
         return cancelled;
     }
     private Incident matchAndDispatch(Incident incident) {
-        Optional<ResponderUnit> matchedOpt = responderMatchingStrategy.selectResponder(incident, respondersById.values());
+        Optional<ResponderUnit> matchedOpt = responderMatchingStrategy.selectResponder(incident, reachableResponders());
         if (matchedOpt.isEmpty()) {
             IncidentState waitingState = incident.needsOperatorReview()
                 ? IncidentState.NEEDS_REVIEW
@@ -1091,12 +1165,100 @@ public class CommandCenterService implements
             lat != null ? lat : (existing != null ? existing.lat() : null),
             lng != null ? lng : (existing != null ? existing.lng() : null),
             assignedIncidentId,
-            Instant.now()
+            Instant.now(),
+            existing != null ? existing.lastSeenAt() : null,
+            null,
+            null
         ));
         if (responderRepository != null) {
             responderRepository.save(updated);
         }
         realtimeBroadcaster.broadcastResponderUpdated(updated);
+    }
+
+    /** On duty but unable to take work until {@code until} or until the responder is ready (#46). */
+    private void markUnavailable(String responderId, String reason, Instant until, Double lat, Double lng) {
+        Instant now = Instant.now();
+        ResponderUnit updated = respondersById.compute(responderId, (id, existing) -> new ResponderUnit(
+            id,
+            existing != null ? existing.callsign() : id,
+            ResponderState.UNAVAILABLE,
+            lat != null ? lat : (existing != null ? existing.lat() : null),
+            lng != null ? lng : (existing != null ? existing.lng() : null),
+            null,
+            now,
+            now,
+            reason,
+            until
+        ));
+        if (responderRepository != null) {
+            responderRepository.save(updated);
+        }
+        log.info("Responder {} unavailable until {}: {}", responderId, until, reason);
+        realtimeBroadcaster.broadcastResponderUpdated(updated);
+    }
+
+    /** Record that the responder's device was just heard from, without changing its state. */
+    private void markSeen(String responderId, Instant now) {
+        ResponderUnit existing = respondersById.get(responderId);
+        if (existing == null) {
+            return;
+        }
+        ResponderUnit seen = new ResponderUnit(
+            existing.responderId(), existing.callsign(), existing.state(), existing.lat(), existing.lng(),
+            existing.assignedIncidentId(), existing.updatedAt(), now,
+            existing.unavailableReason(), existing.unavailableUntil()
+        );
+        respondersById.put(responderId, seen);
+        if (responderRepository != null) {
+            responderRepository.save(seen);
+        }
+    }
+
+    /** Units whose device has reported within the presence timeout; the only ones worth matching. */
+    private List<ResponderUnit> reachableResponders() {
+        Instant now = Instant.now();
+        return respondersById.values().stream()
+            .filter(unit -> !unit.isStale(now, presenceTimeout))
+            .toList();
+    }
+
+    /**
+     * Stop trusting units that went silent, and release units whose mid-call issue window has
+     * passed (GitHub #42, #46).
+     *
+     * <p>A silent AVAILABLE, RESERVED or UNAVAILABLE unit is taken off duty exactly as if it had
+     * signed off, so an incident it was being offered is re-matched. A silent BUSY unit is left
+     * alone: it has accepted a call and may simply be driving through poor coverage, and pulling
+     * the call from it would do more harm than good; its own status updates still arrive when
+     * coverage returns.
+     */
+    @Scheduled(
+        initialDelayString = "${command-center.responders.sweep-interval-ms:5000}",
+        fixedDelayString = "${command-center.responders.sweep-interval-ms:5000}"
+    )
+    public synchronized void sweepResponderPresence() {
+        Instant now = Instant.now();
+        for (ResponderUnit unit : List.copyOf(respondersById.values())) {
+            ResponderState state = unit.state();
+            if (state == ResponderState.OFF_DUTY || state == ResponderState.BUSY) {
+                continue;
+            }
+            if (unit.isStale(now, presenceTimeout)) {
+                log.warn("Responder {} not heard from since {} (timeout {}); taking it off duty",
+                    unit.responderId(), unit.lastSeenAt(), presenceTimeout);
+                handleResponderPresence(new ResponderPresenceEvent(
+                    UUID.randomUUID().toString(), PRESENCE_TIMED_OUT, now,
+                    unit.responderId(), unit.callsign(), "OFF_DUTY", null, null
+                ));
+            } else if (state == ResponderState.UNAVAILABLE
+                && unit.unavailableUntil() != null
+                && !now.isBefore(unit.unavailableUntil())) {
+                log.info("Responder {} mid-call issue window elapsed; available again", unit.responderId());
+                updateResponderState(unit.responderId(), ResponderState.AVAILABLE, null, null, null);
+                dispatchWaitingIncidents();
+            }
+        }
     }
     private Incident copyIncidentWithState(
         Incident incident,

@@ -9,6 +9,9 @@ import type {
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || ""
 
+/** The command center refused a request in its current state (HTTP 409), e.g. an unavailable unit. */
+export class RequestRefusedError extends Error {}
+
 function buildAuthHeaders(includeBearer = true): Record<string, string> {
   const session = getStoredOperatorSession()
   const headers: Record<string, string> = {
@@ -121,7 +124,12 @@ export const dispatchApi = {
       if (res.ok) {
         return (await res.json()) as Incident
       }
-    } catch {
+      if (res.status === 409) {
+        const body = (await res.json().catch(() => null)) as { message?: string } | null
+        throw new RequestRefusedError(body?.message ?? "That unit cannot be assigned right now.")
+      }
+    } catch (err) {
+      if (err instanceof RequestRefusedError) throw err
       // Backend unreachable
     }
     return null
