@@ -21,7 +21,8 @@ export interface NavigationRailProps {
   queue: PanelToggle & { panelId: string; needsReviewCount: number }
   fleet: PanelToggle & { availableCount: number }
   archive: PanelToggle & { archivedCount: number }
-  onSimulate: () => void
+  /** Shows the simulate button. Omit to hide it (see `features.simulateCovertOrder`). */
+  onSimulate?: () => void
   sync: { syncing: boolean; onSync: () => void }
   theme: { mode: ThemeChoice; onToggle: () => void }
   operator: OperatorSession
@@ -101,13 +102,15 @@ export function NavigationRail({
           }
         />
 
-        <RailButton
-          icon={<PlusCircle className="size-4.5" />}
-          onClick={onSimulate}
-          variant="accent"
-          title="Simulate Incoming Covert Distress Order (Kafka / Adapter Test)"
-          tooltip="Simulate Incoming Covert Distress Order"
-        />
+        {onSimulate ? (
+          <RailButton
+            icon={<PlusCircle className="size-4.5" />}
+            onClick={onSimulate}
+            variant="accent"
+            title="Simulate Incoming Covert Distress Order (Kafka / Adapter Test)"
+            tooltip="Simulate Incoming Covert Distress Order"
+          />
+        ) : null}
 
         <RailButton
           icon={

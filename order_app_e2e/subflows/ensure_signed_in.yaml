@@ -23,10 +23,4 @@ appId: ${APP_ID}
       id: "menu-search"
     timeout: 30000
 # The first-run walkthrough, which only a fresh install shows.
-- runFlow:
-    when:
-      visible:
-        id: "tour-dismiss"
-    commands:
-      - tapOn:
-          id: "tour-dismiss"
+- runFlow: dismiss_tour.yaml

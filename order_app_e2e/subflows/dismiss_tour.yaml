@@ -1,0 +1,63 @@
+# Get past the first-run walkthrough (order_app/src/features/tour), if it shows.
+#
+# Run on the menu or on the customize screen. The tips appear a moment after
+# the screen paints (storage is read first), so this waits briefly for one.
+# Once finished, the walkthrough is remembered for the signed-in customer, so
+# later launches skip straight past this.
+#
+# Why not just tap the ✕ (tour-dismiss): it is a 14pt icon in the top-right
+# corner, under Expo Go's floating Tools button, and a tap there opens Expo's
+# developer menu instead. So the walkthrough is finished the way a customer
+# would: "Continue" / "Skip this tip" (tour-advance, bottom-left of the card)
+# and, on the menu's one step with no skip, the swipe it asks for.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: "tour-dismiss"
+    timeout: 5000
+    optional: true
+
+- repeat:
+    while:
+      visible:
+        id: "tour-dismiss"
+    times: 6
+    commands:
+      # Soft step: Continue or Skip this tip.
+      - runFlow:
+          when:
+            visible:
+              id: "tour-advance"
+          commands:
+            - tapOn:
+                id: "tour-advance"
+      # Hard step on the menu ("swipe a card to the left"): do the swipe, then
+      # swipe back so the peeked note does not cover the card.
+      # (The walkthrough may have just finished above, so check it is still up.)
+      - runFlow:
+          when:
+            visible:
+              id: "tour-dismiss"
+            notVisible:
+              id: "tour-advance"
+          commands:
+            - swipe:
+                from:
+                  id: "menu-item-CHEESE_CLASSIC"
+                direction: LEFT
+            - swipe:
+                from:
+                  id: "menu-item-CHEESE_CLASSIC"
+                direction: RIGHT
+      - waitForAnimationToEnd:
+          timeout: 1500
+
+# Last resort, for example a menu whose cards carry no note to swipe open.
+- runFlow:
+    when:
+      visible:
+        id: "tour-dismiss"
+    commands:
+      - tapOn:
+          id: "tour-dismiss"

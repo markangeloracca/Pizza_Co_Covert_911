@@ -110,6 +110,13 @@ Each journey takes named screenshots at the moments worth seeing, for example th
 - **iOS "Save Password?" sheet.** On iOS 26 and later it is drawn outside the
   app, so Maestro cannot see its buttons. `subflows/dismiss_save_password.yaml`
   detects it indirectly and taps "Not Now" by position.
+- **First-run walkthrough.** The order app shows tips on the menu and the
+  customize screen until a customer finishes or dismisses them.
+  `subflows/dismiss_tour.yaml` gets past them (called from `ensure_signed_in`,
+  `add_pizza` and `01`). It uses Continue / "Skip this tip" and the swipe the
+  menu's one unskippable tip asks for, not the ✕: that sits under Expo Go's
+  floating Tools button, and a tap there opens the developer menu. For the same
+  reason `launch.yaml` only taps "Continue" when it is not the tour's button.
 - **Options are scrolled to the centre before tapping.** A row at the bottom
   edge can sit behind the "Add to Cart" bar, and a tap there adds the pizza
   instead.

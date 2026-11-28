@@ -20,10 +20,13 @@ appId: ${APP_ID}
       - launchApp:
           stopApp: true
 
-# Expo Go's one-time developer-menu introduction.
+# Expo Go's one-time developer-menu introduction. The app's own walkthrough
+# also has a "Continue" button (tour-advance); leave that to dismiss_tour.yaml.
 - runFlow:
     when:
       visible: "Continue"
+      notVisible:
+        id: "tour-advance"
     commands:
       - tapOn: "Continue"
 

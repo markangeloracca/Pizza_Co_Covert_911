@@ -46,5 +46,10 @@
     "web": "expo start --web --port 8085",
     "lint": "expo lint"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.9"
+    }
+  }
 }

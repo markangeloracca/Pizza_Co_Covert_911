@@ -60,4 +60,5 @@ tags:
       id: "menu-search"
     timeout: 15000
 - assertVisible: "Today's Menu"
+- runFlow: ../subflows/dismiss_tour.yaml
 - takeScreenshot: checkpoint-signed-in-menu

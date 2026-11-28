@@ -18,13 +18,7 @@ appId: ${APP_ID}
       id: "item-add-to-cart"
     timeout: 15000
 # The first-run walkthrough, which only a fresh install shows.
-- runFlow:
-    when:
-      visible:
-        id: "tour-dismiss"
-    commands:
-      - tapOn:
-          id: "tour-dismiss"
+- runFlow: dismiss_tour.yaml
 
 - scrollUntilVisible:
     element:

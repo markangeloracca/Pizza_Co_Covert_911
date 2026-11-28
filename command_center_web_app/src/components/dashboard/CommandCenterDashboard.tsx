@@ -6,6 +6,7 @@ import { IncidentDialog } from "@/components/incident/IncidentDialog"
 import { IncidentQueuePanel } from "@/components/incident/IncidentQueuePanel"
 import { DispatchMap } from "@/components/map/DispatchMap"
 import { ResponderFleetDrawer } from "@/components/responder/ResponderFleetDrawer"
+import { features } from "@/config/features"
 import { useResponderRoutes } from "@/hooks/useResponderRoutes"
 import { useThemeMode } from "@/hooks/useThemeMode"
 import { getStoredOperatorSession } from "@/services/auth"
@@ -146,7 +147,11 @@ export function CommandCenterDashboard() {
           onToggle: () => setArchiveOpen((v) => !v),
           archivedCount: queue.counts.archived,
         }}
-        onSimulate={() => void actions.simulateCovertDistress()}
+        onSimulate={
+          features.simulateCovertOrder
+            ? () => void actions.simulateCovertDistress()
+            : undefined
+        }
         sync={{ syncing: data.syncing, onSync: () => void refresh() }}
         theme={{ mode: theme, onToggle: toggleTheme }}
         operator={operator}
